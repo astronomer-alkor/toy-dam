@@ -27,6 +27,6 @@ The flood is 1 to 5 cm deep and 2 m long. A layer three particles thick needs dr
 ## What went wrong on the way
 
 - A wide hole made of separate jets passed half the water it should. Now a wide opening that reaches the ground is part of the height field, and the lintel only limits the depth under it.
-- Houses with evenly spread mass all ended up on their roofs. Toy houses have a heavy base, and with one they stay upright.
+- Houses with evenly spread mass all ended up on their roofs. Toy houses have a heavy base, and with one most of them stay upright.
 - Jets shaded as plain clear water looked like crumpled cellophane. With fixed streaks of air it became corrugated plastic. It started to look like water when neighbouring drops sped up and slowed down together and the streaks moved with them.
 - Shock fronts one cell wide looked like cracks. They are spread over a few cells before drawing.
