@@ -175,7 +175,7 @@ struct O { @location(0) a: vec4f, @location(1) b: vec4f };
   let steep = length(q.xy);
   let calm = textureSample(rip, rep, v.w.xy*1.3+C.time*vec2f(.031,.017)).xy+textureSample(rip, rep, v.w.xy*2.1-C.time*vec2f(.023,-.029)).xy-1.;
   let amp = min(.03+.24*ss(.1, 1.3, sp)+.38*f.z, .62)*ss(.0008, .006, q.z); let sl = q.xy+s*amp+calm*.05*ss(.01, .05, q.z);
-  var foam = ss(-.05, .17, fo-.655+f.y*.42)*ss(.03, .30, f.y)*.8;
+  var foam = ss(-.05, .17, fo-.655+f.y*.42)*ss(.03, .30, f.y)*.58;
   foam = max(foam, ss(.30, 1.0, steep)*ss(.12, .45, sp)*ss(.003, .009, q.z)*ss(.44, .64, fo)*.62*ss(.03, .07, v.w.x));                                    // broken water along a wave front
   foam = max(foam, ss(.0004, .0014, q.z)*ss(.0075, .0025, q.z)*ss(.22, .60, sp)*ss(.40, .64, fo)*.60);                               // and along the running edge
   let fz = v.w.xy-v.v*(fract(C.time/.13)-.5)*.13; foam *= .50+.75*ss(.36, .62, textureSample(nz3, rep, vec3f(v.w.xy*71., C.time*1.5)).r*.5+textureSample(nz3, rep, vec3f(fz*29., .2)).r*.5);          // bubbles
@@ -193,7 +193,7 @@ fn vn(p: vec2f) -> f32 { let i = floor(p); let f = fract(p); let u = f*f*(3.-2.*
   let a = parts[i]; if (a.vol <= 0.) { return V(vec4f(0.,0.,-1.,1.), vec2f(0.), 0., 0., 0.); } let q = vec2f(f32(k&1u), f32(k>>1u))*2.-1.;
   let r = pow(a.vol*.2387, .3333)*C.misc.x*mix(1.35, .62, smoothstep(.05, .32, a.age)); let d = a.pos-C.eye; let z = dot(d, C.fwd); var v = vec2f(dot(a.vel, C.right), dot(a.vel, C.up)); let s = length(v); v = select(vec2f(1.,0.), v/s, s > .02); let st = 1.+min(s*.0028/r, 1.3);
   // water that left the hole together stays together: streaks of air along the stream
-  let y = a.pos.y*210.; let tb = (C.time-a.age)*22.; let s1 = vn(vec2f(y, tb)); let s2 = vn(vec2f(y*2.7+9., tb*2.3)); let air = clamp(smoothstep(.42, .80, s1*.62+s2*.38)*.95+smoothstep(.05, .40, a.age)*.45, 0., 1.);
+  let y = a.pos.y*210.; let tb = (C.time-a.age)*22.; let s1 = vn(vec2f(y, tb)); let s2 = vn(vec2f(y*2.7+9., tb*2.3)); let air = clamp(smoothstep(.50, .74, s1*.55+s2*.45)*.9+smoothstep(.06, .38, a.age)*.55, 0., 1.);
   let o = v*q.x*r*st+vec2f(-v.y, v.x)*q.y*r/sqrt(sqrt(st)); let w = a.pos+C.right*o.x+C.up*o.y; return V(C.vp*vec4f(w, 1.), q, z, r, air);
 }
 @fragment fn depth(v: V) -> @location(0) f32 { let d = 1.-dot(v.q, v.q); if (d < 0.) { discard; } let z = v.z-sqrt(d)*v.r*.8; let c = vec2i(v.pos.xy); if (z > textureLoad(zt, c, 0).r) { discard; } return z; }
@@ -224,7 +224,7 @@ fn glint(n: vec3f, V: vec3f, a: f32) -> f32 { let H = normalize(C.sun+V); let nh
 @fragment fn fs(v: FV) -> @location(0) vec4f {
   let c = vec2i(v.p.xy); let r = ray(v.uv); let rl = length(r); let V = -r/rl; var bg = textureLoad(co, c, 0).rgb; let z0 = textureLoad(zt, c, 0).r; let A = textureLoad(wa, c, 0); let B = textureLoad(wb, c, 0); let dz = textureLoad(pd, c, 0).r;
   if (A.x > 0.) {
-    let p = C.eye+r*A.x; let n = normalize(vec3f(-A.yz, 1.)); var nn = n; if (dot(nn, V) < .04) { nn = normalize(nn+V*(.06-dot(nn, V))); }
+    let p = C.eye+r*A.x; let sl = A.yz/sqrt(1.+dot(A.yz, A.yz)*1.6); let n = normalize(vec3f(-sl, 1.)); var nn = n; if (dot(nn, V) < .04) { nn = normalize(nn+V*(.06-dot(nn, V))); }
     let L0 = max(z0-A.x, 0.)*rl; let off = vec2f(dot(n, C.right), -dot(n-vec3f(0.,0.,1.)*n.z, C.up))*min(L0, .16)*.42/A.x*vec2f(.5/C.tx, .5/C.ty); var uv = v.uv+off*(1.-ss(.0, .0008, .0008-A.w)); var z = Z(uv); if (z < A.x || any(abs(uv-.5) > vec2f(.4995))) { uv = v.uv; z = z0; }
     let b = textureSampleLevel(co, lin, uv, 0.).rgb; let L = max(z-A.x, 0.)*rl; let mud = B.x; let ext = vec3f(2.2, 1.1, 1.7)+vec3f(27., 31., 40.)*mud*pow(mud, .35); let T = exp(-ext*min(L, 1.2));
     let sh = shadow(p, vec3f(0.,0.,1.)); let sc = mix(vec3f(.020,.036,.030), vec3f(.205,.142,.078), ss(.02, .85, mud)); let nf = normalize(n+vec3f(0.,0.,1.6)); let I = SUN*sh*max(dot(nf, C.sun), 0.)/PI*1.1+envd(nf)*.9;
@@ -239,8 +239,8 @@ fn glint(n: vec3f, V: vec3f, a: f32) -> f32 { let H = normalize(C.sun+V); let nh
       let P = C.eye+r*dz; let f = .035; var dx = 0.; var dy = 0.; if (z1 > 0. && abs(z1-dz) < f) { dx = z1-dz; if (z2 > 0. && abs(z2-dz) < abs(dx)) { dx = dz-z2; } } else if (z2 > 0. && abs(z2-dz) < f) { dx = dz-z2; } if (z3 > 0. && abs(z3-dz) < f) { dy = z3-dz; if (z4 > 0. && abs(z4-dz) < abs(dy)) { dy = dz-z4; } } else if (z4 > 0. && abs(z4-dz) < f) { dy = dz-z4; }
       let ax = ray(v.uv+vec2f(e.x, 0.))*(dz+dx)-r*dz; let ay = ray(v.uv+vec2f(0., e.y))*(dz+dy)-r*dz; var n = normalize(cross(ay, ax)); if (dot(n, V) < 0.) { n = -n; } if (dot(n, V) < .08) { n = normalize(n+V*.15); }
       let tq = textureLoad(pt, c, 0).rg; let th = tq.x*.45; let air = tq.y/max(tq.x, 1e-6); let L = clamp(th, 0., .05); let a = 1.-exp(-L*230.); let uv = v.uv+vec2f(dot(n, C.right), -dot(n, C.up))*.030/dz*vec2f(.5/C.tx, .5/C.ty)*min(1., L*120.); var b = bg; if (A.x <= 0.) { b = textureSampleLevel(co, lin, uv, 0.).rgb; }
-      let sh = shadow(P, vec3f(0.,0.,1.)); let mudp = ss(.03, .5, P.x)*.6; let al = mix(vec3f(.60,.64,.62), vec3f(.46,.37,.27), mudp); let wr = .5+.5*dot(n, C.sun); let I = SUN*sh*(wr*wr*.75+.25*pow(max(dot(-V, C.sun), 0.), 2.))/PI+envd(n)*.8; let T = exp(-vec3f(62., 44., 54.)*L*(1.+mudp)); let ae = (1.-exp(-L*110.))*mix(.10, .92, air);
-      let deep = mix(vec3f(.045,.075,.060), vec3f(.19,.135,.08), mudp); var w = mix(b*T+deep*I*(1.-T), al*I, ae); let F = .02+.98*pow(1.-max(dot(n, V), 0.), 5.); w = mix(w, envs(reflect(-V, n), .12), F*.8); w += SUN*sh*glint(n, V, .10)*1.8; bg = mix(bg, w, a*vis);
+      let sh = shadow(P, vec3f(0.,0.,1.)); let mudp = ss(.03, .5, P.x)*.6; let al = mix(vec3f(.86,.90,.89), vec3f(.60,.50,.38), mudp); let wr = .5+.5*dot(n, C.sun); let I = SUN*sh*(wr*wr*.75+.25*pow(max(dot(-V, C.sun), 0.), 2.))/PI+envd(n)*.8; let T = exp(-vec3f(40., 25., 32.)*L*(1.+mudp)); let ae = (1.-exp(-L*110.))*mix(.03, .90, air);
+      let deep = mix(vec3f(.045,.075,.060), vec3f(.19,.135,.08), mudp); var w = mix(b*T+deep*I*(1.-T), al*I, ae); let F = .02+.98*pow(1.-max(dot(n, V), 0.), 5.); w = mix(w, envs(reflect(-V, n), .05), min(F*1.4, 1.)); w += SUN*sh*glint(n, V, .10)*1.8; bg = mix(bg, w, a*vis);
     }
   }
   return vec4f(max(bg, vec3f(0.)), 1.);

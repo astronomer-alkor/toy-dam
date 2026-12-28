@@ -37,7 +37,7 @@ export class Physics {
       const add = (d, m, fr) => { const c = w.createCollider(d.setMass(m).setFriction(fr).setRestitution(.08), rb); cols.push(c); this.byCol.set(c.handle, i); };
       if (o.kind === 'house') {
         if (o.style === 'shop') add(RAPIER.ColliderDesc.cuboid(o.w / 2 + .003, o.d / 2 + .003, (o.h + o.roof) / 2).setTranslation(0, 0, (o.h + o.roof) / 2), o.mass, .55);
-        else { add(RAPIER.ColliderDesc.cuboid(o.w / 2 + .002, o.d / 2 + .002, o.h / 2).setTranslation(0, 0, o.h / 2), o.mass * .85, .55); const a = o.w / 2 + .009, b = o.d / 2 + .009, z = o.h - .004, t = o.h + o.roof + .006; add(RAPIER.ColliderDesc.convexHull(new Float32Array([-a, -b, z, a, -b, z, -a, b, z, a, b, z, -a, 0, t, a, 0, t])), o.mass * .15, .5); }
+        else { add(RAPIER.ColliderDesc.cuboid(o.w / 2 + .002, o.d / 2 + .002, o.h / 2).setTranslation(0, 0, o.h / 2), o.mass * .30, .55); add(RAPIER.ColliderDesc.cuboid(o.w / 2, o.d / 2, .004).setTranslation(0, 0, .0045), o.mass * .55, .55); const a = o.w / 2 + .009, b = o.d / 2 + .009, z = o.h - .004, t = o.h + o.roof + .006; add(RAPIER.ColliderDesc.convexHull(new Float32Array([-a, -b, z, a, -b, z, -a, b, z, a, b, z, -a, 0, t, a, 0, t])), o.mass * .15, .5); }
       } else if (o.kind === 'car') { const [a, b, c] = sh.half; add(RAPIER.ColliderDesc.roundCuboid(a - .002, b - .002, c - .002, .002).setTranslation(0, 0, sh.cz), o.mass, .28); }
       else if (o.kind === 'barrel') add(RAPIER.ColliderDesc.cylinder(.014, .0108).setTranslation(0, 0, .014).setRotation({ x: s, y: 0, z: 0, w: s }), o.mass, .5);
       else if (o.kind === 'log') add(RAPIER.ColliderDesc.capsule(.039, .0058).setTranslation(0, 0, .006).setRotation({ x: 0, y: 0, z: s, w: s }), o.mass, .6);

@@ -1,7 +1,7 @@
 const T = {
-  en: { title: 'Toy Dam', hint: 'Poke the wall', touch: 'Poke the wall', again: 'Again', slow: 'Slow motion', level: 'Water level', lang: 'Русский',
+  en: { title: 'Toy Dam', hint: 'Poke the wall', hint2: 'You can move the houses first', again: 'Again', slow: 'Slow motion', level: 'Water level', lang: 'Русский',
     nogpu: 'This toy needs WebGPU', nogpu2: 'Your browser does not have it switched on. It works in a recent Chrome or Edge, and in Safari 26 or newer on Mac and iPhone.', broke: 'The game did not start', lost: 'The graphics card dropped out', lost2: 'Usually a reload is enough.', reload: 'Reload' },
-  ru: { title: 'Игрушечная плотина', hint: 'Ткни в стену', touch: 'Ткни в стену', again: 'Заново', slow: 'Замедлить', level: 'Уровень воды', lang: 'English',
+  ru: { title: 'Игрушечная плотина', hint: 'Ткни в стену', hint2: 'Домики можно передвинуть', again: 'Заново', slow: 'Замедлить', level: 'Уровень воды', lang: 'English',
     nogpu: 'Этой игрушке нужен WebGPU', nogpu2: 'В этом браузере он не включён. Игра работает в свежих Chrome и Edge, а на Маке и айфоне в Safari 26 и новее.', broke: 'Игра не запустилась', lost: 'Видеокарта отключилась', lost2: 'Обычно хватает перезагрузить страницу.', reload: 'Перезагрузить' } };
 let saved = null; try { saved = localStorage.getItem('toy-dam-lang'); } catch {}
 export let lang = saved || ((navigator.languages?.[0] || navigator.language || 'en').toLowerCase().match(/^(ru|be|uk|kk)/) ? 'ru' : 'en');
