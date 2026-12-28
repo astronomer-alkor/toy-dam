@@ -33,7 +33,7 @@ function fill() { // bodies -> buffer shared by the water and the picture
 export function frame(real) {
   if (!G) return; const t0 = performance.now(), { water, phys, view } = G; if (pendingLevel !== null) { level = pendingLevel; pendingLevel = null; phys.level0 = level; if (!phys.broken) water.reset(level, true); }
   const want = slow ? SLOW : SPEED; speed += (want - speed) * (1 - Math.exp(-real * 9)); const dt = Math.min(real, .034) * speed; G.time += dt;
-  const jets = phys.leaksNow(dt, water.vp); phys.step(dt); fill(); cam = orbit.get(real, canvas.width / canvas.height, height); hint();
+  const jets = phys.leaksNow(dt, water.vp); phys.step(dt); fill(); orbit.follow(phys.broken ? phys.carried() : 0); cam = orbit.get(real, canvas.width / canvas.height, height); hint();
   const e = gpu.device.createCommandEncoder(); water.encode(e, dt, jets, view.bodyN, G.time); view.draw(e, cam, G.time, water.o.poolA + water.o.poolB, G.qs && { querySet: G.qs, endOfPassWriteIndex: 1 });
   const g = G, time = g.qs && !g.qBusy; if (time) { e.resolveQuerySet(g.qs, 0, 2, g.qb, 0); e.copyBufferToBuffer(g.qb, 0, g.qr, 0, 16); } gpu.q.submit([e.finish()]); water.afterSubmit();
   if (time) { g.qBusy = true; g.qr.mapAsync(GPUMapMode.READ).then(() => { const a = new BigInt64Array(g.qr.getMappedRange()), ms = Number(a[1] - a[0]) / 1e6; if (ms > 0 && ms < 500) perf.gpu += (ms - perf.gpu) * .1; g.qr.unmap(); g.qBusy = false; }, () => {}); }
@@ -81,8 +81,9 @@ async function boot() {
   L.apply(); $('lang').onclick = () => L.toggle(); [gpu] = await Promise.all([openGPU().catch(() => null), initPhysics()]); if (!gpu) return message('nogpu', 'nogpu2');
   ctx = canvas.getContext('webgpu'); format = navigator.gpu.getPreferredCanvasFormat(); ctx.configure({ device: gpu.device, format, alphaMode: 'opaque' });
   gpu.device.lost.then(i => { if (i.reason === 'destroyed') return; cancelAnimationFrame(raf); G = null; message('lost', 'lost2', true); }); gpu.device.addEventListener('uncapturederror', e => console.error(e.error.message.slice(0, 900)));
-  const small = Math.min(screen.width, screen.height) < 900 && navigator.maxTouchPoints > 1, soft = gpu.adapter.isFallbackAdapter || gpu.adapter.info?.isFallbackAdapter; if (args.has('stats')) $('stats').hidden = false;
+  const small = Math.min(screen.width, screen.height) < 900 && (navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches), soft = gpu.adapter.isFallbackAdapter || gpu.adapter.info?.isFallbackAdapter; if (args.has('stats')) $('stats').hidden = false;
+  try { sessionStorage.removeItem('toy-dam-try'); } catch {}
   await start(args.get('tier') in TIERS ? args.get('tier') : soft || small ? 'low' : 'high'); wire(); $('bar').hidden = $('lang').hidden = $('hint').hidden = false; $('fade').classList.remove('on'); run();
 }
-boot();
+boot().catch(e => { console.error(e); message('broke', 'lost2', true); });
 if (args.has('manual') || args.has('stats')) window.dam = { frame, project, reset, orbit, perf, hands, start, get G() { return G; }, get cam() { return cam; }, setLevel(v) { pendingLevel = v; }, slow(v) { slow = v; } };

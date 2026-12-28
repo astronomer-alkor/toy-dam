@@ -21,6 +21,10 @@
 <button id="lang" data-t="lang" hidden></button>
 <div id="msg" hidden><h1></h1><p></p><button data-t="reload" hidden></button></div>
 <pre id="stats" hidden></pre>
-<script type="module" src="js/main.js"></script>
+<script>
+// a file did not arrive: try again a few times, then say so instead of leaving an empty page
+function lost() { try { var n = +sessionStorage.getItem('toy-dam-try') || 0; sessionStorage.setItem('toy-dam-try', n + 1); if (n < 4) { setTimeout(function () { location.reload(); }, 150); return; } } catch (e) {} var m = document.getElementById('msg'), ru = /^(ru|be|uk|kk)/i.test(navigator.language), b = m.querySelector('button'); if (!m.hidden) return; m.hidden = b.hidden = false; m.querySelector('h1').textContent = ru ? 'Игра не догрузилась' : 'The game did not load'; m.querySelector('p').textContent = ru ? 'Обычно хватает перезагрузить страницу.' : 'Usually a reload is enough.'; b.textContent = ru ? 'Перезагрузить' : 'Reload'; b.onclick = function () { location.reload(); }; document.getElementById('fade').className = ''; }
+</script>
+<script type="module" src="js/main.js" onerror="lost()"></script>
 </body>
 </html>

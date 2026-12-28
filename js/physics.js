@@ -29,7 +29,7 @@ export class Physics {
     this.world?.free(); const w = this.world = new RAPIER.World({ x: 0, y: 0, z: -G }), ip = w.integrationParameters; ip.lengthUnit = .06; ip.numSolverIterations = 4; ip.numAdditionalFrictionIterations = 0; this.ev?.free(); this.ev = new RAPIER.EventQueue(true); this.byCol = new Map();
     if (!this.hf) { const nx = 134, ny = 60, H = new Float32Array((nx + 1) * (ny + 1)); for (let c = 0; c <= nx; c++) for (let r = 0; r <= ny; r++) H[c * (ny + 1) + r] = height(ORG[0] + c / nx * SIZE[0], -(r / ny - .5) * SIZE[1] + ORG[1] + SIZE[1] / 2); this.hf = { nx, ny, H }; }
     const { nx, ny, H } = this.hf, s = Math.SQRT1_2; w.createCollider(RAPIER.ColliderDesc.heightfield(ny, nx, H, { x: SIZE[0], y: 1, z: SIZE[1] }).setTranslation(ORG[0] + SIZE[0] / 2, ORG[1] + SIZE[1] / 2, 0).setRotation({ x: s, y: 0, z: 0, w: s }).setFriction(.8));
-    for (const [x, y, hx, hy] of [[ORG[0] - .05, 0, .05, 1.2], [ORG[0] + SIZE[0] + .05, 0, .05, 1.2], [.85, ORG[1] - .05, 2.2, .05], [.85, ORG[1] + SIZE[1] + .05, 2.2, .05]]) w.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, 1.5).setTranslation(x, y, 0));
+    this.edge = new Set(); for (const [x, y, hx, hy] of [[ORG[0] - .05, 0, .05, 1.2], [ORG[0] + SIZE[0] + .05, 0, .05, 1.2], [.85, ORG[1] - .05, 2.2, .05], [.85, ORG[1] + SIZE[1] + .05, 2.2, .05]]) this.edge.add(w.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, 1.5).setTranslation(x, y, 0)).handle);
     this.bodies = []; this.broken = false; this.time = 0; this.fallen = 0;
     this.items.forEach((o, i) => {
       const sh = shape(o), h = this.home[i], anchored = o.kind in ANCHOR, z = h.q ? h.p[2] : height(h.p[0], h.p[1]) + (o.layer ? .013 : 0) + (anchored ? 0 : .002), qz = { x: 0, y: 0, z: Math.sin(o.yaw / 2), w: Math.cos(o.yaw / 2) };
@@ -145,7 +145,9 @@ export class Physics {
     for (const b of this.bodies) { if (b.static || b.anchored) continue; const p = b.rb.translation(); if (p.z < -.6) b.rb.setTranslation({ x: p.x, y: p.y, z: height(p.x, p.y) + .05 }, true); const g0 = b.kind === 'brick' ? height(p.x, p.y) : -9; if (p.z < g0 - .004) b.rb.setTranslation({ x: p.x, y: p.y, z: g0 + .006 }, true); const w = b.rb.angvel(), m = Math.hypot(w.x, w.y, w.z); if (m > 40) b.rb.setAngvel({ x: w.x * 40 / m, y: w.y * 40 / m, z: w.z * 40 / m }, true); }
   }
   /** first thing a ray meets */
-  pick(o, d) { const h = this.world.castRay(new RAPIER.Ray({ x: o[0], y: o[1], z: o[2] }, { x: d[0], y: d[1], z: d[2] }), 8, true); if (!h) return {}; const i = this.byCol.get(h.collider.handle), t = h.timeOfImpact; return { b: this.bodies[i], p: o.map((v, k) => v + d[k] * t) }; }
+  pick(o, d) { const h = this.world.castRay(new RAPIER.Ray({ x: o[0], y: o[1], z: o[2] }, { x: d[0], y: d[1], z: d[2] }), 8, true, undefined, undefined, undefined, undefined, c => !this.edge.has(c.handle)); if (!h) return {}; const i = this.byCol.get(h.collider.handle), t = h.timeOfImpact; return { b: this.bodies[i], p: o.map((v, k) => v + d[k] * t) }; }
+  /** how far the houses have been carried, 0..1 */
+  carried() { let s = 0, n = 0; for (const b of this.bodies) if (b.kind === 'house') { s += Math.max(0, b.rb.translation().x - this.home[b.i].p[0]); n++; } return Math.min(1, s / n / .75); }
   /** a push with the finger */
   nudge(b, p, d) { if (b.anchored) { b.sway[0] = d[0] * .12; b.sway[1] = d[1] * .12; return; } const m = b.m, l = Math.hypot(d[0], d[1]) || 1; b.rb.applyImpulseAtPoint({ x: d[0] / l * m * .22, y: d[1] / l * m * .22, z: m * .30 }, { x: p[0], y: p[1], z: p[2] }, true); }
   /** can a house stand here? */
