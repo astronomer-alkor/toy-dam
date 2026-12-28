@@ -37,7 +37,7 @@ fn light(p: vec3f, n0: vec3f, s: Surf, sun: f32) -> Out {
   let V = normalize(C.eye-p); let n = n0; let L = C.sun; let nl = dot(n, L); let nv = max(dot(n, V), .03); let H = normalize(L+V); let nh = max(dot(n, H), 0.); let a = max(s.rough*s.rough, .003); let a2 = a*a;
   let f0 = mix(vec3f(s.f0), s.alb, s.metal); let F = f0+(1.-f0)*pow(1.-max(dot(V, H), 0.), 5.); let dd = nh*nh*(a2-1.)+1.; let D = a2/(PI*dd*dd); let G = .5/(max(nl, 0.)*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(max(nl, 0.)*max(nl, 0.)*(1.-a2)+a2)+1e-4);
   let df = s.alb*(1.-s.metal); var c = SUN*sun*(max(nl, 0.)*(df/PI*1.15+min(D*G, 40.)*F)+df*s.tr*max(-nl, 0.)*.32);
-  let Fe = f0+(max(vec3f(1.-s.rough), f0)-f0)*pow(1.-nv, 5.); let am = envd(n)*df+envs(reflect(-V, n), s.rough)*Fe*(1.-.6*s.rough);
+  let Fe = f0+(max(vec3f(1.-s.rough), f0)-f0)*pow(1.-nv, 5.); let am = envd(n)*df*1.35+envs(reflect(-V, n), s.rough)*Fe*(1.-.6*s.rough);
   c += am; return Out(vec4f(c, 1.), dot(am, vec3f(1.))/max(dot(c, vec3f(1.)), 1e-4));
 }
 const MUD = vec3f(.200, .135, .078); const DUST = vec3f(.27, .195, .125);
@@ -168,12 +168,13 @@ struct O { @location(0) a: vec4f, @location(1) b: vec4f };
 @fragment fn fs(v: V) -> O {
   let z = dot(v.w-C.eye, C.fwd); if (z > textureLoad(zt, vec2i(v.pos.xy), 0).r) { discard; }
   let uv = (v.w.xy-C.box.xy)/C.box.zw; let q = textureSampleLevel(tN, lin, uv, 0.); let f = textureSampleLevel(tF, lin, uv, 0.); if (q.z < .00012) { discard; }
-  let sp = length(v.v); let dir = v.v/(sp+1e-4); var s = vec2f(0.); var fo = 0.; let T = .45;                    // ripples ride on the flow: two copies, faded in and out in turn, drawn out along the stream
+  let sp = length(v.v); let dir = v.v/(sp+1e-4); var s = vec2f(0.); var fo = 0.; let T = .26;                    // ripples ride on the flow: two copies, faded in and out in turn, drawn out along the stream
   for (var k = 0; k < 2; k++) { let ph = fract(C.time/T+.5*f32(k)); let w = 1.-abs(ph*2.-1.); let cell = floor(C.time/T+.5*f32(k)); let x = v.w.xy-v.v*(ph-.5)*T+vec2f(cell*.37+f32(k)*.5, cell*.71); let al = dot(x, dir); let y = x-dir*al*min(sp*.45, .55);
-    s += w*(textureSample(rip, rep, y*2.7).xy*1.0+textureSample(rip, rep, y*7.3+.3).xy*.75-.875); let q1 = textureSample(rip, rep, y*5.1+.1).z; let q2 = textureSample(nz3, rep, vec3f(y*4.3, .4)).g; fo += w*(q1*.45+q2*.55); }
+    s += w*(textureSample(rip, rep, y*2.7).xy*1.0+textureSample(rip, rep, y*7.3+.3).xy*.75-.875); }
+  for (var k = 0; k < 2; k++) { let ph = fract(C.time/.13+.5*f32(k)); let w = 1.-abs(ph*2.-1.); let x = v.w.xy-v.v*(ph-.5)*.13; fo += w*(textureSample(nz3, rep, vec3f(x*3.1, .4)).r*.42+textureSample(nz3, rep, vec3f(x*13., .1)).r*.33+textureSample(nz3, rep, vec3f(x*37., .7)).r*.25); }
   let calm = textureSample(rip, rep, v.w.xy*1.3+C.time*vec2f(.031,.017)).xy+textureSample(rip, rep, v.w.xy*2.1-C.time*vec2f(.023,-.029)).xy-1.;
   let amp = min(.03+.24*ss(.1, 1.3, sp)+.38*f.z, .62)*ss(.0008, .006, q.z); let sl = q.xy+s*amp+calm*.05*ss(.01, .05, q.z);
-  let foam = ss(.62, .36, fo+.30-f.y*.62)*ss(.02, .22, f.y);
+  let foam = ss(-.05, .17, fo-.655+f.y*.42)*ss(.03, .30, f.y)*.8;
   return O(vec4f(z, sl, q.z), vec4f(f.x, foam, f.z, ss(.0002, .0013, q.z)));
 }`;
 export const DROPS = CAM + RAY + /* wgsl */`
@@ -220,8 +221,8 @@ fn glint(n: vec3f, V: vec3f, a: f32) -> f32 { let H = normalize(C.sun+V); let nh
     let b = textureSampleLevel(co, lin, uv, 0.).rgb; let L = max(z-A.x, 0.)*rl; let mud = B.x; let ext = vec3f(2.2, 1.1, 1.7)+vec3f(27., 31., 40.)*mud*pow(mud, .35); let T = exp(-ext*min(L, 1.2));
     let sh = shadow(p, vec3f(0.,0.,1.)); let sc = mix(vec3f(.020,.036,.030), vec3f(.205,.142,.078), ss(.02, .85, mud)); let nf = normalize(n+vec3f(0.,0.,1.6)); let I = SUN*sh*max(dot(nf, C.sun), 0.)/PI*1.1+envd(nf)*.9;
     var w = b*T+sc*I*(1.-T); let gl = max(dot(-V, C.sun), 0.); w += sc*SUN*sh*(1.-T)*pow(gl, 3.)*.22*ss(.05, .5, length(A.yz));                                                   // light through the crests
-    let fm = B.y*.9; w = mix(w, vec3f(.52,.46,.37)*I, fm);
-    let F = (.02+.98*pow(1.-max(dot(nn, V), 0.), 5.))*(1.-.75*fm); var R = reflect(-V, nn); R.z = abs(R.z)+.01; w = mix(w, mirror(p, normalize(R), .05+.20*B.z), min(F*1.15, 1.)); w += SUN*sh*glint(nn, V, .055+.05*B.z)*(1.-.7*fm)*2.4;
+    let fm = B.y*.9; w = mix(w, vec3f(.60,.54,.45)*I, fm);
+    let F = (.02+.98*pow(1.-max(dot(nn, V), 0.), 5.))*(1.-.75*fm); var R = reflect(-V, nn); R.z = abs(R.z)+.01; w = mix(w, mirror(p, normalize(R), .05+.20*B.z), min(F*1.5, 1.)); w += SUN*sh*glint(nn, V, .055+.05*B.z)*(1.-.7*fm)*2.4*ss(1.3, .35, length(A.yz));
     bg = mix(bg, w, B.w);
   }
   if (dz > 0.) {
@@ -230,7 +231,7 @@ fn glint(n: vec3f, V: vec3f, a: f32) -> f32 { let H = normalize(C.sun+V); let nh
       let P = C.eye+r*dz; let f = .035; var dx = 0.; var dy = 0.; if (z1 > 0. && abs(z1-dz) < f) { dx = z1-dz; if (z2 > 0. && abs(z2-dz) < abs(dx)) { dx = dz-z2; } } else if (z2 > 0. && abs(z2-dz) < f) { dx = dz-z2; } if (z3 > 0. && abs(z3-dz) < f) { dy = z3-dz; if (z4 > 0. && abs(z4-dz) < abs(dy)) { dy = dz-z4; } } else if (z4 > 0. && abs(z4-dz) < f) { dy = dz-z4; }
       let ax = ray(v.uv+vec2f(e.x, 0.))*(dz+dx)-r*dz; let ay = ray(v.uv+vec2f(0., e.y))*(dz+dy)-r*dz; var n = normalize(cross(ay, ax)); if (dot(n, V) < 0.) { n = -n; } if (dot(n, V) < .08) { n = normalize(n+V*.15); }
       let tq = textureLoad(pt, c, 0).rg; let th = tq.x*.45; let air = tq.y/max(tq.x, 1e-6); let L = clamp(th, 0., .05); let a = 1.-exp(-L*230.); let uv = v.uv+vec2f(dot(n, C.right), -dot(n, C.up))*.010/dz*vec2f(.5/C.tx, .5/C.ty)*min(1., L*120.); var b = bg; if (A.x <= 0.) { b = textureSampleLevel(co, lin, uv, 0.).rgb; }
-      let sh = shadow(P, vec3f(0.,0.,1.)); let mudp = ss(.03, .5, P.x)*.6; let al = mix(vec3f(.60,.64,.62), vec3f(.46,.37,.27), mudp); let wr = .5+.5*dot(n, C.sun); let I = SUN*sh*(wr*wr*.75+.25*pow(max(dot(-V, C.sun), 0.), 2.))/PI+envd(n)*.8; let T = exp(-vec3f(10., 7.5, 9.)*L*(1.+2.*mudp)); let ae = (1.-exp(-L*70.))*mix(.10, .62, air);
+      let sh = shadow(P, vec3f(0.,0.,1.)); let mudp = ss(.03, .5, P.x)*.6; let al = mix(vec3f(.60,.64,.62), vec3f(.46,.37,.27), mudp); let wr = .5+.5*dot(n, C.sun); let I = SUN*sh*(wr*wr*.75+.25*pow(max(dot(-V, C.sun), 0.), 2.))/PI+envd(n)*.8; let T = exp(-vec3f(10., 7.5, 9.)*L*(1.+2.*mudp)); let ae = (1.-exp(-L*70.))*mix(.16, .72, air);
       var w = mix(b*T, al*I, ae); let F = .02+.98*pow(1.-max(dot(n, V), 0.), 5.); w = mix(w, envs(reflect(-V, n), .12), F*.8); w += SUN*sh*glint(n, V, .10)*1.8; bg = mix(bg, w, a*vis);
     }
   }

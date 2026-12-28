@@ -27,7 +27,7 @@ function fill() { // bodies -> buffer shared by the water and the picture
   const D = G.view.bodyData, B = G.phys.bodies; for (let i = 0; i < B.length; i++) {
     const b = B[i], o = i * 20; if (b.static && b.done) continue; b.done = b.static; const p = b.rb.translation(), q = b.rb.rotation(), v = b.rb.linvel(), cz = b.sh.cz; let { x, y, z, w } = q;
     if (b.anchored && (b.sway[0] || b.sway[1])) { const a = -b.sway[1] / 2, c = b.sway[0] / 2; [x, y, z, w] = [a * w + x + c * z, c * w + y - a * z, z + a * y - c * x, w - a * x - c * y]; const l = Math.hypot(x, y, z, w); x /= l; y /= l; z /= l; w /= l; }
-    D[o] = p.x + 2 * (x * z + w * y) * cz; D[o + 1] = p.y + 2 * (y * z - w * x) * cz; D[o + 2] = p.z + (1 - 2 * (x * x + y * y)) * cz; D[o + 3] = b.kind === 'brick' ? 10 : cz; D[o + 4] = x; D[o + 5] = y; D[o + 6] = z; D[o + 7] = w; D.set(b.wet, o + 8); D[o + 12] = b.sh.half[0]; D[o + 13] = b.sh.half[1]; D[o + 14] = b.sh.half[2]; D[o + 15] = b.sh.tint; D[o + 16] = v.x; D[o + 17] = v.y; D[o + 18] = v.z; D[o + 19] = b.held ? -1 : b.static ? .25 : b.sh.mode;
+    D[o] = p.x + 2 * (x * z + w * y) * cz; D[o + 1] = p.y + 2 * (y * z - w * x) * cz; D[o + 2] = p.z + (1 - 2 * (x * x + y * y)) * cz; D[o + 3] = b.kind === 'brick' ? 10 : cz; D[o + 4] = x; D[o + 5] = y; D[o + 6] = z; D[o + 7] = w; D.set(b.wet, o + 8); D[o + 12] = b.sh.half[0]; D[o + 13] = b.sh.half[1]; D[o + 14] = b.sh.half[2]; D[o + 15] = b.sh.tint; D[o + 16] = v.x; D[o + 17] = v.y; D[o + 18] = v.z; D[o + 19] = b.held ? -1 : b.static ? b.gate ? .75 : .25 : b.sh.mode;
   }
 }
 export function frame(real) {
@@ -37,6 +37,7 @@ export function frame(real) {
   const e = gpu.device.createCommandEncoder(); water.encode(e, dt, jets, view.bodyN, G.time); view.draw(e, cam, G.time, water.o.poolA + water.o.poolB, G.qs && { querySet: G.qs, endOfPassWriteIndex: 1 });
   const g = G, time = g.qs && !g.qBusy; if (time) { e.resolveQuerySet(g.qs, 0, 2, g.qb, 0); e.copyBufferToBuffer(g.qb, 0, g.qr, 0, 16); } gpu.q.submit([e.finish()]); water.afterSubmit();
   if (time) { g.qBusy = true; g.qr.mapAsync(GPUMapMode.READ).then(() => { const a = new BigInt64Array(g.qr.getMappedRange()), ms = Number(a[1] - a[0]) / 1e6; if (ms > 0 && ms < 500) perf.gpu += (ms - perf.gpu) * .1; g.qr.unmap(); g.qBusy = false; }, () => {}); }
+  if (phys.broken && !G.empty && phys.time > 3) { let hi = 0; for (let y = -.4; y <= .41; y += .1) hi = Math.max(hi, phys.level(y, -.2)); if (hi < .06) { G.empty = 1; $('again').classList.add('call'); } }   // the pond has run dry: offer another go
   perf.cpu += (performance.now() - t0 - perf.cpu) * .1;
 }
 function loop(now) {
@@ -51,15 +52,17 @@ function govern(real) {
 }
 async function rebuild(name) { busy = true; $('fade').classList.add('on'); await new Promise(r => setTimeout(r, 140)); scale = 1; await start(name); busy = false; last = 0; $('fade').classList.remove('on'); }
 
-function hint() { const h = $('hint'); if (h.hidden) return; const p = [.014, .02, .125], d = p.map((v, i) => v - cam.eye[i]), dt = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], z = dt(d, cam.fwd), x = (dt(d, cam.right) / z / cam.tx * .5 + .5) * innerWidth, y = (.5 - dt(d, cam.up) / z / cam.ty * .5) * innerHeight; h.style.transform = `translate(${x}px,${y}px)`; }
+function project(p) { const d = p.map((v, i) => v - cam.eye[i]), dt = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], z = dt(d, cam.fwd); return [(dt(d, cam.right) / z / cam.tx * .5 + .5) * innerWidth, (.5 - dt(d, cam.up) / z / cam.ty * .5) * innerHeight]; }
+function hint() { const h = $('hint'); if (h.hidden) return; const [x, y] = project([.014, .02, .125]); h.style.transform = `translate(${x}px,${y}px)`; }
 function again() { if (!G || busy) return; $('fade').classList.add('on'); busy = true; setTimeout(() => { reset(); busy = false; last = 0; $('fade').classList.remove('on'); }, 130); }
-export function reset() { G.phys.level0 = level; G.phys.build(false); G.water.reset(level); }
+export function reset() { $('again').classList.remove('call'); G.empty = 0; G.phys.level0 = level; G.phys.build(false); G.water.reset(level); }
 
 // ---- hands
 const cast = (u, v) => { const { o, d } = rayAt(cam, u, v); return { ...G.phys.pick(o, d), o, d }; };
 const hands = {
   touched() { canvas.classList.remove('poke', 'move'); },
-  tap(u, v) { if (!G || busy) return; const h = cast(u, v); if (!h.b) return; if (h.b.static) { G.phys.poke(h.p[1], h.p[2]); if (!poked) { poked = true; $('hint').classList.add('off'); setTimeout(() => $('hint').hidden = true, 400); } } else G.phys.nudge(h.b, h.p, h.d); },
+  tap(u, v) { if (!G || busy) return; const h = cast(u, v); if (!h.p) return; const t = (.013 - h.o[0]) / h.d[0], w = [h.o[1] + h.d[1] * t, h.o[2] + h.d[2] * t], thru = t > 0 && h.p[0] < -.02 && Math.abs(w[0]) < .56 && w[1] > 0 && w[1] < .275;       // pointing through a hole widens it
+    if (h.b?.static || thru) { h.b?.static ? G.phys.poke(h.p[1], h.p[2]) : G.phys.poke(w[0], w[1]); if (!poked) { poked = true; $('hint').classList.add('off'); setTimeout(() => $('hint').hidden = true, 400); } } else if (h.b) G.phys.nudge(h.b, h.p, h.d); },
   grab(u, v) { if (!G || busy || G.phys.broken) return false; const h = cast(u, v); if (!h.b || h.b.kind !== 'house') return false; const p = h.b.rb.translation(); G.held = h.b; G.plane = h.p[2]; G.off = [p.x - h.p[0], p.y - h.p[1]]; this.drag(u, v); return true; },
   drag(u, v) { const b = G?.held; if (!b) return; const { o, d } = rayAt(cam, u, v), t = (G.plane - o[2]) / Math.min(d[2], -.05); G.phys.hold(b, Math.min(2.1, Math.max(.05, o[0] + d[0] * t + G.off[0])), Math.min(.72, Math.max(-.72, o[1] + d[1] * t + G.off[1]))); },
   release() { const b = G?.held; if (!b) return; G.held = null; G.phys.drop(b); const p = b.rb.translation(); (moved || (moved = {}))[b.i] = [p.x, p.y]; },
@@ -82,4 +85,4 @@ async function boot() {
   await start(args.get('tier') in TIERS ? args.get('tier') : soft || small ? 'low' : 'high'); wire(); $('bar').hidden = $('lang').hidden = $('hint').hidden = false; $('fade').classList.remove('on'); run();
 }
 boot();
-if (args.has('manual') || args.has('stats')) window.dam = { frame, reset, orbit, perf, hands, start, get G() { return G; }, get cam() { return cam; }, setLevel(v) { pendingLevel = v; }, slow(v) { slow = v; } };
+if (args.has('manual') || args.has('stats')) window.dam = { frame, project, reset, orbit, perf, hands, start, get G() { return G; }, get cam() { return cam; }, setLevel(v) { pendingLevel = v; }, slow(v) { slow = v; } };

@@ -12,6 +12,8 @@ canvas.poke { cursor: pointer; } canvas.move { cursor: move; } canvas.turn { cur
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 #bar button, #bar label { height: 48px; min-width: 48px; border-radius: 24px; display: flex; align-items: center; justify-content: center; }
 #bar button:hover { background: #fff2; } #bar button:active { background: #fff4; } #bar button[aria-pressed=true] { background: #fbf7ec; color: #2a2219; }
+#again.call { background: #fbf7ec; color: #2a2219; animation: call 1.6s ease-in-out infinite; } @keyframes call { 50% { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { #again.call, #hint i { animation-duration: 6s; } }
 :focus-visible { outline: 2px solid #ffd98a; outline-offset: 2px; }
 svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 #bar label { padding: 0 16px 0 10px; gap: 8px; }

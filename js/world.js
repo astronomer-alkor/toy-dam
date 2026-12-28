@@ -2,7 +2,7 @@
 import { fbm, noise, smooth, clamp, mix, rng } from './noise.js';
 
 export const ORG = [-1.15, -0.90], SIZE = [4.0, 1.8];       // box in which water is computed
-export const LEVEL = { min: .10, def: .225, max: .252 };
+export const LEVEL = { min: .10, def: .238, max: .252 };
 export const BRICK = { x: .026, y: .052, z: .017, mortar: .002 }, ROWS = 14, WALL_Y = .62;
 export const PIT = [2.18, 2.72];                             // hole at the low end of town that catches the water
 export const LAWN = .30;

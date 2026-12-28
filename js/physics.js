@@ -54,7 +54,7 @@ export class Physics {
       this.byCol.set(c.handle, B.i); this.bodies.push(B); this.wall.push(B); const a = Math.max(0, Math.round((b.y - BRICK.y / 2 + WALL_Y) / HC)), e = Math.min(NC, Math.round((b.y + BRICK.y / 2 + WALL_Y) / HC)); for (let q2 = a; q2 < e; q2++) this.grid[b.row][q2] = k;
     });
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < NC; c++) { const k = this.grid[r][c]; if (k < 0) continue; const link = (rr, cc, key) => { const j = this.grid[rr]?.[cc]; if (j >= 0 && j !== k && !this.wall[k].n[key].includes(j)) this.wall[k].n[key].push(j); }; link(r, c - 1, 'l'); link(r, c + 1, 'r'); link(r + 1, c, 'u'); link(r - 1, c, 'd'); }
-    this.acc = new Map(); this.jetsOut = []; this.dirty = true; this.leaks = [[.10, 5, .0017], [-.17, 3, .0015], [.31, 7, .0013], [-.36, 6, .0012]].map(([y, r, s]) => ({ y, z: r * RP - .001, s, row: r }));
+    this.acc = new Map(); this.gate = new Uint8Array(NC); this.jetsOut = []; this.dirty = true; this.leaks = [[.10, 5, .0017], [-.17, 3, .0015], [.31, 7, .0013], [-.36, 6, .0012]].map(([y, r, s]) => ({ y, z: r * RP - .001, s, row: r }));
     if (settle) { for (let k = 0; k < 140; k++) { w.timestep = 1 / 200; w.step(this.ev); if (k % 20 === 19) for (const b of this.bodies) if (b.rb.isDynamic()) { const v = b.rb.linvel(), a = b.rb.angvel(); b.rb.setLinvel({ x: v.x * .3, y: v.y * .3, z: v.z * .5 }, true); b.rb.setAngvel({ x: a.x * .4, y: a.y * .4, z: a.z * .4 }, true); } } this.ev.clear(); this.remember(); for (const b of this.bodies) if (b.rb.isDynamic()) { b.rb.setLinvel({ x: 0, y: 0, z: 0 }, false); b.rb.setAngvel({ x: 0, y: 0, z: 0 }, false); } }
     for (const b of this.bodies) if (b.rb.isDynamic()) b.rb.sleep();
   }
@@ -102,7 +102,8 @@ export class Physics {
   release(b, vx = .25, spread = .15) { if (!b.static) return; b.static = false; this.dirty = true; this.fallen++; this.broken = true; b.rb.setBodyType(RAPIER.RigidBodyType.Dynamic, true); const r = Math.random; b.rb.setLinvel({ x: vx, y: (r() - .5) * spread, z: (r() - .4) * spread }, true); b.rb.setAngvel({ x: (r() - .5) * 6, y: (r() - .3) * 8, z: (r() - .5) * 6 }, true); }
   poke(y, z) {
     let hit = 0; const near = this.wall.filter(b => b.static).map(b => ({ b, d: Math.hypot((b.o.y - y) * .8, (b.o.z - z) * 1.25) })).sort((a, b) => a.d - b.d);
-    for (const { b, d } of near) { if (d > .085) break; if (hit < 3 && d < .036) { this.release(b, .55 + .3 * Math.random(), .3); hit++; } else b.dmg += .32 * (1 - d / .085); }
+    const reach = Math.max(.036, near.length ? near[0].d + .012 : 0); if (reach > .11) return 0;
+    for (const { b, d } of near) { if (d > .085 + reach) break; if (hit < 3 && d < reach) { this.release(b, .55 + .3 * Math.random(), .3); hit++; } else b.dmg += .32 * Math.max(0, 1 - d / .085); }
     return hit;
   }
   stepWall(dt) {
@@ -113,16 +114,25 @@ export class Physics {
       W.forEach((b, k) => { if (b.static && !seen[k]) this.release(b, .12, .05); });
       for (const b of W) { b.span = 0; if (b.static && b.o.row && !b.n.d.some(j => W[j].static)) b.span = 1; }
       for (let r = 1; r < ROWS; r++) { let run = []; const end = () => { for (const b of run) b.span = run.length; run = []; }; for (const b of W) if (b.o.row === r) { if (b.span) run.push(b); else end(); } end(); }
+      this.openings();
     }
     for (const b of W) { if (!b.static) continue; const n = b.n, miss = L => L.length && !L.some(j => W[j].static), ex = (miss(n.d) ? .95 : 0) + (miss(n.l) ? .55 : 0) + (miss(n.r) ? .55 : 0) + (miss(n.u) ? .40 : 0); if (!ex) continue;
       const e = this.level(b.o.y), hd = Math.max(0, e - b.o.z + .006), v2 = 2 * G * Math.min(hd, .25), edge = 1 + 2.5 * Math.max(0, (Math.abs(b.o.y) - .36) / .1); b.dmg += dt * (ex * v2 * 1.15 + (b.span > 1 ? (b.span - 1) ** 2 * .55 : 0)) / (b.str * edge); if (b.dmg > 1) this.release(b, .15 + .5 * Math.sqrt(v2) * .35); }
+  }
+  /** wide openings reaching the ground pass water as one sheet, the rest as jets */
+  openings() {
+    const W = this.wall, st = (r, c) => { const k = this.grid[r][c]; return k >= 0 && W[k].static; }, first = c => { let r = 0; while (r < ROWS && !st(r, c)) r++; return r; };
+    this.gate = new Uint8Array(NC); let a = 0; for (let c = 0; c <= NC; c++) if (c === NC || !first(c)) { if (c - a >= 4) this.gate.fill(1, a, c); a = c + 1; }
+    for (const b of W) b.gate0 = b.gate, b.gate = false;
+    for (let c = 0; c < NC; c++) if (this.gate[c]) for (let r = first(c); r < ROWS; r++) if (st(r, c)) W[this.grid[r][c]].gate = true;
+    for (const b of W) if (b.gate !== b.gate0) b.done = false;
   }
   leaksNow(dt, vp) {
     const J = this.jetsOut; J.length = 0; const W = this.wall; const emit = (key, y, z, A, hy, hz, spread) => {
       const e = this.level(y); if (e < z - hz) return; const f = clamp((e - z + hz) / (2 * hz), 0, 1), dn = this.level(y, .035), H = e - Math.max(z, dn); if (H <= .001) return; const v = Math.sqrt(2 * G * H), Q = .62 * A * f * v; let a = (this.acc.get(key) || 0) + Q * dt / vp; const n = Math.min(4000, Math.floor(a)); a -= n; this.acc.set(key, a); if (n > 0) J.push({ x: .016, y, z: z - hz + hz * f, hy, hz: hz * f, vx: v * .97, vy: 0, vz: 0, n, spread }); };
     this.leaks.forEach((l, k) => { const c = clamp(Math.floor((l.y + WALL_Y) / HC), 0, NC - 1), a = this.grid[l.row][c], b = this.grid[l.row - 1][c]; if (a >= 0 && b >= 0 && W[a].static && W[b].static) emit('l' + k, l.y, l.z, Math.PI * l.s * l.s, l.s, l.s, .03); });
     if (!this.broken) return J;
-    for (let c = 0; c < NC; c++) { let top = -1; for (let r = ROWS - 1; r >= 0; r--) { const k = this.grid[r][c]; if (k >= 0 && W[k].static) { top = r; break; } } for (let r = 0; r < top; r++) { const k = this.grid[r][c]; if (k >= 0 && !W[k].static) emit(r * 100 + c, -WALL_Y + (c + .5) * HC, -.001 + (r + .5) * RP, HC * RP, HC / 2 * .92, RP / 2 * .9, .07); } }
+    for (let c = 0; c < NC; c++) { if (this.gate[c]) continue; let top = -1; for (let r = ROWS - 1; r >= 0; r--) { const k = this.grid[r][c]; if (k >= 0 && W[k].static) { top = r; break; } } for (let r = 0; r < top; r++) { const k = this.grid[r][c]; if (k >= 0 && !W[k].static) emit(r * 100 + c, -WALL_Y + (c + .5) * HC, -.001 + (r + .5) * RP, HC * RP, HC / 2 * .92, RP / 2 * .9, .07); } }
     return J;
   }
   step(dt) {

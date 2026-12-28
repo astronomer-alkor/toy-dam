@@ -3,13 +3,13 @@ import { clamp } from './noise.js';
 export class Orbit {
   constructor() { this.home(); this.fit = 1; }
   home() { this.yaw = this.y = -.42; this.pitch = this.p = .40; this.dist = this.d = 1.50; this.tx = this.x = .42; this.ty = this.yy = 0; }
-  turn(dx, dy) { this.yaw = clamp(this.yaw - dx, -1.45, 1.30); this.pitch = clamp(this.pitch + dy, .10, 1.45); }
+  turn(dx, dy) { this.yaw = clamp(this.yaw - dx, -1.25, 1.10); this.pitch = clamp(this.pitch + dy, .15 + .34 * Math.max(0, Math.abs(this.yaw) - .35), 1.45); }
   zoom(k) { this.dist = clamp(this.dist * k, .55, 3.0); }
   /** eye position and axes */
   get(dt, aspect, ground) {
     const k = 1 - Math.exp(-dt * 14); this.y += (this.yaw - this.y) * k; this.p += (this.pitch - this.p) * k; this.d += (this.dist - this.d) * k; this.x += (this.tx - this.x) * k; this.yy += (this.ty - this.yy) * k;
     const tall = clamp((1.1 - aspect) / .6, 0, 1), ty0 = .36, tx = Math.max(ty0 * aspect, .44), ty = tx / aspect, P = Math.min(1.5, this.p + .20 * tall), cp = Math.cos(P), sp = Math.sin(P), cy = Math.cos(this.y), sy = Math.sin(this.y), T = [this.x - .08 * tall, this.yy, .06 - .02 * tall], D = this.d;
-    const e = [T[0] + D * cp * cy, T[1] + D * cp * sy, T[2] + D * sp]; e[2] = Math.max(e[2], ground(e[0], e[1]) + .07); let f = [T[0] - e[0], T[1] - e[1], T[2] - e[2]]; const l = Math.hypot(...f); f = f.map(v => v / l);
+    const e = [T[0] + D * cp * cy, T[1] + D * cp * sy, T[2] + D * sp]; e[2] = Math.max(e[2], ground(e[0], e[1]) + .11); let f = [T[0] - e[0], T[1] - e[1], T[2] - e[2]]; const l = Math.hypot(...f); f = f.map(v => v / l);
     const h = Math.hypot(f[0], f[1]), r = [f[1] / h, -f[0] / h, 0], u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]]; return { eye: e, fwd: f, right: r, up: u, tx, ty, focus: l };
   }
 }

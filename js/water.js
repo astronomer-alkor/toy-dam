@@ -14,10 +14,11 @@ struct Part { pos: vec3f, vol: f32, vel: vec3f, age: f32 };
 `;
 const FLOW = /* wgsl */`
 // G = (bed with obstacles, gap under a lid, body velocity, drag). A house is a lid: water that is squeezed under it raises the pressure there.
-fn head(s: vec4f, G: vec4f) -> f32 { return G.x+s.x+clamp((KL-1.)*(s.x-G.y), 0., .08); }
+// A negative gap is a gate: the opening under the bricks that still hold; it only limits how thick a layer gets through.
+fn head(s: vec4f, G: vec4f) -> f32 { if (G.y < 0.) { return G.x+s.x; } return G.x+s.x+clamp((KL-1.)*(s.x-G.y), 0., .08); }
 fn face(a: vec4f, Ga: vec4f, b: vec4f, Gb: vec4f, u: f32) -> vec2f {   // depth carried through the face; 1 if it falls over an edge
   let up = select(b, a, u > 0.); let Gu = select(Gb, Ga, u > 0.); let dn = select(a, b, u > 0.); let Gd = select(Ga, Gb, u > 0.);
-  let h = clamp(up.x+Gu.x-max(Ga.x, Gb.x), 0., up.x);
+  var h = clamp(up.x+Gu.x-max(Ga.x, Gb.x), 0., up.x); let gate = min(Ga.y, Gb.y); if (gate < 0.) { h = min(h, -gate*.72); }
   return vec2f(select(h, 0., h < DRY), select(0., 1., Gu.x-(Gd.x+dn.x) > FALL && Gu.y > 1.));
 }`;
 const STEP = COMMON + FLOW + /* wgsl */`
@@ -80,7 +81,8 @@ const GEOM = COMMON + /* wgsl */`
   if (any(id.xy >= p.n)) { return; }
   let i = ix(vec2i(id.xy)); let a = textureLoad(oA, id.xy, 0); let b = textureLoad(oB, id.xy, 0); let z = bed[i];
   var gap = 9.; if (a.y > -5.) { gap = max(0., -a.z-z); }
-  Gs[i] = vec4f(max(z, a.x), gap, bitcast<f32>(pack2x16float(b.xy/max(b.z, 1e-3))), b.z);
+  var z0 = max(z, a.x); if (a.w > .5) { gap = -a.z-z0; if (gap < .002) { z0 = max(z0, a.y); gap = 9.; } else { gap = -gap; } }
+  Gs[i] = vec4f(z0, gap, bitcast<f32>(pack2x16float(b.xy/max(b.z, 1e-3))), b.z);
 }`;
 const EMIT = COMMON + FLOW + /* wgsl */`
 struct Jet { pos: vec3f, hy: f32, vel: vec3f, hz: f32, start: u32, count: u32, sink: i32, spread: f32, box: vec4i };
@@ -110,7 +112,7 @@ fn put(pos: vec2f, vol: f32, m: vec2f) {
   let j = jets[k]; let s = (j.start+n)%p.poolA; let o = parts[s]; if (o.vol > 0.) { put(o.pos.xy, o.vol, vec2f(0.)); }
   var r = pcg(id.x+p.seed*7919u); let a = rnd(&r)*6.283; let q = sqrt(rnd(&r)); let v = j.vel+j.spread*length(j.vel)*(vec3f(rnd(&r),rnd(&r),rnd(&r))-.5);
   var off = vec2f(cos(a), sin(a))*q; if (j.hy > .006) { off = vec2f(rnd(&r), rnd(&r))*2.-1.; }
-  parts[s] = Part(j.pos+vec3f(0., off.x*j.hy, off.y*j.hz)+v*rnd(&r)*p.fdt, p.vp, v*(.94+.1*rnd(&r)), rnd(&r)*.02);
+  parts[s] = Part(j.pos+vec3f(0., off.x*j.hy, off.y*j.hz)+v*rnd(&r)*p.fdt, f32(j.sink)/FX*f32((j.box.z-j.box.x+1)*(j.box.w-j.box.y+1))*p.dx*p.dx/f32(j.count), v*(.94+.1*rnd(&r)), rnd(&r)*.02);
 }
 fn born(pos: vec3f, vel: vec3f, vol: f32) -> bool {
   let s = p.poolA+atomicAdd(&ctr[0], 1u)%p.poolB; if (parts[s].vol > 0.) { return false; } parts[s] = Part(pos, vol, vel, 0.); return true;
@@ -189,7 +191,7 @@ const APPLY = COMMON + /* wgsl */`
   let br = max(0., -div-9.)*.30*min(sp, 1.)*smoothstep(.002, .01, s.x)+max(0., rot-22.)*.03*min(sp, 1.);
   let mud = f.x+p.fdt*soil*(1.-f.x)*min(sp*.055/max(s.x, .004), 14.);
   let turb = clamp(f.z*exp(-p.fdt*2.2)+p.fdt*(br*.9+land*260.), 0., 1.2);
-  let foam = clamp(f.y*exp(-p.fdt*.9)+p.fdt*(max(0., turb-.22)*1.5+land*50.), 0., 1.);
+  let foam = clamp(f.y*exp(-p.fdt*.8)+p.fdt*(max(0., turb-.20)*1.6+min(land*60., 8.))*max(0., .72-f.y), 0., 1.);
   textureStore(Fo, id.xy, vec4f(clamp(mud, 0., 1.), foam, turb, max(o.w-p.fdt*.004, wetg)));
 }`;
 const SURF = COMMON + FLOW + /* wgsl */`
@@ -205,6 +207,7 @@ fn wet(i: u32) -> bool { return S[i].x > 4e-4 && Gs[i].y > 1. && (S[i].x > .005 
   if (any(id.xy >= p.n)) { return; }
   let c = vec2i(id.xy); let i = ix(c); let G = Gs[i];
   if (wet(i)) { E[i] = vec2f(G.x+S[i].x, S[i].x); return; }
+  if (G.y < 0. && S[i].x > 4e-4) { let h = min(S[i].x, -G.y*.97); E[i] = vec2f(G.x+h, h); return; }
   var a = 0.; var w = 0.;
   for (var y = -3; y <= 3; y++) { for (var x = -3; x <= 3; x++) { let j = ix(c+vec2i(x,y)); if (wet(j)) { let k = 1./f32(x*x+y*y); let e = Gs[j].x+S[j].x; a += k*e; w += k; } } }
   if (w > 0.) { var e = a/w; if (G.y > 1.) { e = min(e, G.x+S[i].x-.0002); } E[i] = vec2f(e, 0.); } else { E[i] = vec2f(-9., 0.); }
@@ -229,7 +232,7 @@ struct Body { pos: vec3f, kind: f32, q: vec4f, wet: vec4f, half: vec3f, tint: f3
 @group(0) @binding(2) var<storage,read> bed: array<f32>;
 struct V { @builtin(position) p: vec4f, @location(0) w: vec2f, @location(1) @interpolate(flat) i: u32 };
 fn rot(q: vec4f, v: vec3f) -> vec3f { let t = 2.*cross(q.xyz, v); return v+q.w*t+cross(q.xyz, t); }
-fn ext(b: Body) -> vec3f { return max(b.half, vec3f(p.dx*.55)); }
+fn ext(b: Body) -> vec3f { var h = b.half; if (b.mode > .1 && b.mode < .9) { h.y += .0014; } return max(h, vec3f(p.dx*.55)); }
 @vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> V {
   let b = bodies[i]; let h = ext(b); let e = abs(rot(b.q, vec3f(1.,0.,0.)))*h.x+abs(rot(b.q, vec3f(0.,1.,0.)))*h.y+abs(rot(b.q, vec3f(0.,0.,1.)))*h.z;
   let k = vec2f(f32(v&1u), f32((v>>1u)&1u))*2.-1.; let w = b.pos.xy+k*(e.xy+p.dx); let u = (w-p.org)/(p.dx*vec2f(p.n))*2.-1.;
@@ -241,11 +244,12 @@ struct O { @location(0) a: vec4f, @location(1) b: vec4f };
   let t1 = (-h-o)/d; let t2 = (h-o)/d; let lo = min(t1, t2); let hi = max(t1, t2); let a = max(lo.x, max(lo.y, lo.z)); let z = min(hi.x, min(hi.y, hi.z)); if (a > z) { discard; }
   let zb = b.pos.z+a; let zt = b.pos.z+z; let g0 = bed[ix(vec2i(v.p.xy))]; let sp = length(b.vel.xy);
   if (b.mode > 1.5) { return O(vec4f(-10.), vec4f(b.vel.xy, 1., 0.)*b.tint); }                                    // thin things only slow the water down
+  if (b.mode > .6 && b.mode < .9) { return O(vec4f(-10., zt, -zb, 1.), vec4f(0.)); }                               // brick over a wide opening
   if (b.mode > .5) { return O(vec4f(-10., zt, -zb, 0.), vec4f(b.vel.xy, 1., 1.)*30.); }                             // house
   var k = smoothstep(.028, .010, zb-g0)*(1.-smoothstep(.35, 1.1, length(b.vel))); if (b.mode > .1) { k = 1.; } return O(vec4f(mix(g0-.001, zt, k), -10., -10., 0.), vec4f(b.vel.xy, 1., 0.)*6.*k);
 }`;
 
-export const JET_MAX = 96;
+export const JET_MAX = 256;
 export class Water {
   constructor(gpu, bed, nx, ny, o) {
     const d = gpu.device; this.gpu = gpu; this.nx = nx; this.ny = ny; this.dx = SIZE[0] / nx; this.o = o; const n = this.n = nx * ny, C = GPUBufferUsage.COPY_SRC, T = GPUTextureUsage;
@@ -284,9 +288,10 @@ export class Water {
   /** jets: [{x,y,z,hy,hz,vx,vy,vz,n,spread}] n = particles this frame */
   encode(enc, dt, jets, nbody, time) {
     const { P, g, U, nx, ny } = this, f = this.uf, u = this.ui, steps = dt > 0 ? Math.max(1, Math.ceil(dt / this.dtMax)) : 0, wx = Math.ceil(nx / 8), wy = Math.ceil(ny / 8); let count = 0;
+    let want = 0; for (const j of jets) want += j.n; const thick = Math.max(1, want / (this.o.poolA * Math.max(dt, .001) / .22)); if (thick > 1) for (const j of jets) j.n /= thick;      // a lot of water: fewer, bigger drops
     jets.slice(0, JET_MAX).forEach((j, k) => {
       const o = k * 16, lo = Math.floor((j.y - j.hy - .004 - ORG[1]) / this.dx), hi = Math.floor((j.y + j.hy + .004 - ORG[1]) / this.dx), xa = Math.floor((-.075 - ORG[0]) / this.dx), xb = Math.floor((-.022 - ORG[0]) / this.dx), cx = xb - xa + 1;
-      this.jf.set([j.x, j.y, j.z, j.hy, j.vx, j.vy, j.vz, j.hz], o); this.ju[o + 8] = (this.ringA + count) % this.o.poolA; this.ju[o + 9] = j.n; this.ji[o + 10] = Math.round(j.n * this.vp / (this.dx * this.dx) * 1e7 / (cx * (hi - lo + 1))); this.jf[o + 11] = j.spread; this.ji.set([xa, lo, xb, hi], o + 12); count += j.n;
+      this.jf.set([j.x, j.y, j.z, j.hy, j.vx, j.vy, j.vz, j.hz], o); this.ju[o + 8] = (this.ringA + count) % this.o.poolA; const cnt = Math.max(1, Math.round(j.n)); this.ju[o + 9] = cnt; this.ji[o + 10] = Math.round(j.n * thick * this.vp / (this.dx * this.dx) * 1e7 / (cx * (hi - lo + 1))); this.jf[o + 11] = j.spread; this.ji.set([xa, lo, xb, hi], o + 12); count += cnt;
     });
     this.ringA = (this.ringA + count) % this.o.poolA; const nj = Math.min(jets.length, JET_MAX);
     u[0] = nx; u[1] = ny; f[2] = this.dx; f[3] = steps ? dt / steps : 0; f[4] = ORG[0]; f[5] = ORG[1]; f[6] = time; f[7] = dt; u[8] = nj; f[9] = this.vp; u[10] = this.o.poolA; u[11] = this.o.poolB; u[12] = this.frame++; f[13] = this.umax; u[14] = steps;
