@@ -60,7 +60,7 @@ The first visit in Safari is slow, because Safari builds the shaders one at a ti
 - Houses do not break. They slowly take on water and sink lower.
 - The ground does not wash away. Silt is only colour.
 - Particles do not collide with each other, only with the ground, bodies and water.
-- The current version has been checked in Chromium and in Safari's engine on a Mac at phone size. It has not been confirmed on a real iPhone yet.
+- It has been tried in Chromium, in Safari's engine on a Mac and on one iPhone. Android phones and other graphics cards have not been tried.
 
 ## Licence
 
