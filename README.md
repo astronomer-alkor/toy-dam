@@ -44,7 +44,7 @@ The picture is drawn in one forward pass, then the water is laid over it with re
 
 ## Speed
 
-Measured on an Apple M4 Pro in headless Chromium at 1920 × 1080, high detail, during the flood: a steady 60 frames per second, up to 10 ms of graphics card time per frame. There is room for 196,608 particles; a large breach has about 65,000 in the air at its peak.
+Measured on an Apple M4 Pro in headless Chromium at 1920 × 1080, high detail, during the flood: a steady 60 frames per second, up to 10.5 ms of graphics card time per frame. There is room for 196,608 particles; a large breach has about 65,000 in the air at its peak.
 
 If frames get slow the page first lowers the resolution, then the level of detail. Phones start at the low level: 400 × 180 cells and up to 57,344 particles.
 

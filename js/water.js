@@ -107,11 +107,15 @@ fn put(pos: vec2f, vol: f32, m: vec2f) {
   let a = j.box.xy; let b = j.box.zw;
   for (var y = a.y; y <= b.y; y++) { for (var x = a.x; x <= b.x; x++) { atomicAdd(&dep[ix(vec2i(x,y))*4u], -j.sink); } }
 }
+fn hh(q: vec2f) -> f32 { let a = fract(q*vec2f(.1031, .1030)); let d = dot(a, a.yx+33.33); return fract((a.x+d)*(a.y+d)*17.3); }
+fn vn(q: vec2f) -> f32 { let i = floor(q); let f = fract(q); let u = f*f*(3.-2.*f); return mix(mix(hh(i), hh(i+vec2f(1.,0.)), u.x), mix(hh(i+vec2f(0.,1.)), hh(i+vec2f(1.,1.)), u.x), u.y); }
 @compute @workgroup_size(64) fn jet(@builtin(global_invocation_id) id: vec3u) {
   var k = 0u; var n = id.x; loop { if (k >= p.njet) { return; } if (n < jets[k].count) { break; } n -= jets[k].count; k++; }
   let j = jets[k]; let s = (j.start+n)%p.poolA; let o = parts[s]; if (o.vol > 0.) { put(o.pos.xy, o.vol, vec2f(0.)); }
-  var r = pcg(id.x+p.seed*7919u); let a = rnd(&r)*6.283; let q = sqrt(rnd(&r)); let v = j.vel+j.spread*length(j.vel)*(vec3f(rnd(&r),rnd(&r),rnd(&r))-.5);
+  var r = pcg(id.x+p.seed*7919u); let a = rnd(&r)*6.283; let q = sqrt(rnd(&r)); var v = j.vel+j.spread*length(j.vel)*(vec3f(rnd(&r),rnd(&r),rnd(&r))-.5);
   var off = vec2f(cos(a), sin(a))*q; if (j.hy > .006) { off = (vec2f(rnd(&r), rnd(&r))+vec2f(rnd(&r), rnd(&r))-1.)*1.5; }
+  // the stream boils: neighbouring drops speed up and slow down together, so tongues run along it and the sheet tears
+  if (j.hy > .006) { let y = j.pos.y+off.x*j.hy; let w = vec2f(y*55., p.time*17.); let w2 = vec2f(y*140.+7., p.time*46.+off.y*1.5); let l = length(j.vel); v *= .84+.22*vn(w)+.14*vn(w2); v.z += l*(.20*(vn(w+31.)-.5)+.14*(vn(w2+57.)-.5)); v.y += l*(.22*(vn(w+73.)-.5)+.12*(vn(w2+91.)-.5)); }
   parts[s] = Part(j.pos+vec3f(0., off.x*j.hy, off.y*j.hz)+v*rnd(&r)*p.fdt, f32(j.sink)/FX*f32((j.box.z-j.box.x+1)*(j.box.w-j.box.y+1))*p.dx*p.dx/f32(j.count), v*(.94+.1*rnd(&r)), rnd(&r)*.02);
 }
 fn born(pos: vec3f, vel: vec3f, vol: f32) -> bool {

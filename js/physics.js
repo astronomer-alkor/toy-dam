@@ -124,7 +124,7 @@ export class Physics {
     const W = this.wall, st = (r, c) => { const k = this.grid[r][c]; return k >= 0 && W[k].static; }, first = c => { let r = 0; while (r < ROWS && !st(r, c)) r++; return r; };
     this.gate = new Uint8Array(NC); let a = 0; for (let c = 0; c <= NC; c++) if (c === NC || !first(c)) { if (c - a >= 4) this.gate.fill(1, a, c); a = c + 1; }
     for (const b of W) b.sag = 0;                                 // a wide gap with little masonry left above it gives way in the middle
-    for (let c = 0; c < NC; c++) if (this.gate[c]) { let a = c; while (c < NC && this.gate[c]) c++; const n = c - a; for (let i = a + (n >> 2); i < c - (n >> 2); i++) { let t = 0; const f = first(i); for (let r = f; r < ROWS; r++) t += st(r, i); if (t) { const b = W[this.grid[f][i]]; b.sag = Math.max(b.sag, Math.max(0, (n - 8) / (t + 1) - 1) * .9); } } }
+    for (let c = 0; c < NC; c++) if (this.gate[c]) { let a = c; while (c < NC && this.gate[c]) c++; const n = c - a; for (let i = a + (n >> 2); i < c - (n >> 2); i++) { let t = 0; const f = first(i); for (let r = f; r < ROWS; r++) t += st(r, i); if (t) { const b = W[this.grid[f][i]]; b.sag = Math.max(b.sag, Math.max(0, (n - 7) / (t + 1) - 1) * 2.4); } } }
     for (const b of W) b.gate0 = b.gate, b.gate = false;
     for (let c = 0; c < NC; c++) if (this.gate[c]) for (let r = first(c); r < ROWS; r++) if (st(r, c)) W[this.grid[r][c]].gate = true;
     for (const b of W) if (b.gate !== b.gate0) b.done = false;
