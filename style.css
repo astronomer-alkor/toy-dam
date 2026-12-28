@@ -3,6 +3,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; backgrou
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: grab; }
 canvas.poke { cursor: pointer; } canvas.move { cursor: move; } canvas.turn { cursor: grabbing; }
 #fade { position: fixed; inset: 0; background: #39452c; opacity: 0; transition: opacity .35s; pointer-events: none; } #fade.on { opacity: 1; transition-duration: .12s; }
+#load { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; pointer-events: none; animation: show .4s .5s both; --p: 0; } #load b { font-size: 20px; } #load small { font-size: 14px; opacity: .75; }
+#load i { width: 190px; height: 14px; border-radius: 7px; overflow: hidden; background: #0004; } #load i::before { content: ''; display: block; height: 100%; border-radius: 7px; background: #8fc6d8; transform-origin: 0 0; transform: translateX(calc((var(--p) - 1) * 100%)); transition: transform .5s; } @keyframes show { from { opacity: 0; } }
 #hint { position: fixed; left: 0; top: 0; pointer-events: none; transition: opacity .3s; } #hint.off { opacity: 0; }
 #hint i { position: absolute; width: 46px; height: 46px; margin: -23px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 12px #0006, inset 0 0 8px #0004; animation: tap 1.5s ease-out infinite; }
 #hint span { position: absolute; left: 0; bottom: 32px; transform: translateX(-50%); white-space: nowrap; font-size: 20px; line-height: 1.2; text-align: center; padding: 7px 16px 8px; border-radius: 18px; background: #fbf7ec; color: #33271b; box-shadow: 0 3px 14px #0005; }

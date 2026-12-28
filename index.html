@@ -12,6 +12,7 @@
 <body>
 <canvas id="c" tabindex="0"></canvas>
 <div id="fade" class="on"></div>
+<div id="load"><b data-t="load"></b><i></i><small data-t="load2"></small></div>
 <div id="hint" hidden><i></i><span><b data-t="hint"></b><small data-t="hint2"></small></span></div>
 <div id="bar" hidden>
   <button id="again" data-a="again"><svg viewBox="0 0 24 24"><path d="M5.6 8.2A7.6 7.6 0 1 1 4.4 13M5.2 3.6v5h5"/></svg></button>
@@ -23,7 +24,7 @@
 <pre id="stats" hidden></pre>
 <script>
 // a file did not arrive: try again a few times, then say so instead of leaving an empty page
-function lost() { try { var n = +sessionStorage.getItem('toy-dam-try') || 0; sessionStorage.setItem('toy-dam-try', n + 1); if (n < 4) { setTimeout(function () { location.reload(); }, 150); return; } } catch (e) {} var m = document.getElementById('msg'), ru = /^(ru|be|uk|kk)/i.test(navigator.language), b = m.querySelector('button'); if (!m.hidden) return; m.hidden = b.hidden = false; m.querySelector('h1').textContent = ru ? 'Игра не догрузилась' : 'The game did not load'; m.querySelector('p').textContent = ru ? 'Обычно хватает перезагрузить страницу.' : 'Usually a reload is enough.'; b.textContent = ru ? 'Перезагрузить' : 'Reload'; b.onclick = function () { location.reload(); }; document.getElementById('fade').className = ''; }
+function lost() { try { var n = +sessionStorage.getItem('toy-dam-try') || 0; sessionStorage.setItem('toy-dam-try', n + 1); if (n < 4) { setTimeout(function () { location.reload(); }, 150); return; } } catch (e) {} var m = document.getElementById('msg'), ru = /^(ru|be|uk|kk)/i.test(navigator.language), b = m.querySelector('button'); if (!m.hidden) return; m.hidden = b.hidden = false; m.querySelector('h1').textContent = ru ? 'Игра не догрузилась' : 'The game did not load'; m.querySelector('p').textContent = ru ? 'Обычно хватает перезагрузить страницу.' : 'Usually a reload is enough.'; b.textContent = ru ? 'Перезагрузить' : 'Reload'; b.onclick = function () { location.reload(); }; document.getElementById('fade').className = ''; document.getElementById('load').hidden = true; }
 </script>
 <script type="module" src="js/main.js" onerror="lost()"></script>
 </body>

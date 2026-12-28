@@ -11,6 +11,10 @@ fn ix(c: vec2i) -> u32 { let q = clamp(c, vec2i(0), vec2i(p.n)-1); return u32(q.
 fn pcg(v: u32) -> u32 { let s = v*747796405u+2891336453u; let w = ((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
 fn rnd(s: ptr<function,u32>) -> f32 { *s = pcg(*s); return f32(*s)/4294967296.; }
 struct Part { pos: vec3f, vol: f32, vel: vec3f, age: f32 };
+// pictures of the grid travel through buffers of half floats, rows padded to 256 bytes: Safari needs 0.2 s to compile each kind of texture in each shader
+fn px(c: vec2i) -> u32 { let q = clamp(c, vec2i(0), vec2i(p.n)-1); return u32(q.x)+u32(q.y)*((p.n.x+31u)/32u*32u); }
+fn un(v: vec2u) -> vec4f { return vec4f(unpack2x16float(v.x), unpack2x16float(v.y)); }
+fn pk(v: vec4f) -> vec2u { return vec2u(pack2x16float(v.xy), pack2x16float(v.zw)); }
 `;
 const FLOW = /* wgsl */`
 // G = (bed with obstacles, gap under a lid, body velocity, drag). A house is a lid: water that is squeezed under it raises the pressure there.
@@ -75,11 +79,11 @@ fn solve(a: vec4f, Ga: vec4f, b: vec4f, Gb: vec4f, hm: f32, hp: f32, um2: f32, u
 const GEOM = COMMON + /* wgsl */`
 @group(0) @binding(1) var<storage,read_write> Gs: array<vec4f>;
 @group(0) @binding(2) var<storage,read> bed: array<f32>;
-@group(0) @binding(3) var oA: texture_2d<f32>;
-@group(0) @binding(4) var oB: texture_2d<f32>;
+@group(0) @binding(3) var<storage,read> oA: array<vec2u>;
+@group(0) @binding(4) var<storage,read> oB: array<vec2u>;
 @compute @workgroup_size(8,8) fn geom(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= p.n)) { return; }
-  let i = ix(vec2i(id.xy)); let a = textureLoad(oA, id.xy, 0); let b = textureLoad(oB, id.xy, 0); let z = bed[i];
+  let i = ix(vec2i(id.xy)); let a = un(oA[px(vec2i(id.xy))]); let b = un(oB[px(vec2i(id.xy))]); let z = bed[i];
   var gap = 9.; if (a.y > -5.) { gap = max(0., -a.z-z); }
   var z0 = max(z, a.x); if (a.w > .5) { gap = -a.z-z0; if (gap < .002) { z0 = max(z0, a.y); gap = 9.; } else { gap = -gap; } }
   Gs[i] = vec4f(z0, gap, bitcast<f32>(pack2x16float(b.xy/max(b.z, 1e-3))), b.z);
@@ -92,7 +96,7 @@ struct Jet { pos: vec3f, hy: f32, vel: vec3f, hz: f32, start: u32, count: u32, s
 @group(0) @binding(4) var<storage,read_write> dep: array<atomic<i32>>;
 @group(0) @binding(5) var<storage,read_write> ctr: array<atomic<u32>>;
 @group(0) @binding(6) var<storage,read> jets: array<Jet>;
-@group(0) @binding(7) var oA: texture_2d<f32>;
+@group(0) @binding(7) var<storage,read> oA: array<vec2u>;
 fn put(pos: vec2f, vol: f32, m: vec2f) {
   let c = vec2i(floor((pos-p.org)/p.dx)); let T = i32(round(vol/(p.dx*p.dx)*FX)); var left = T; let z0 = Gs[ix(c)].x;
   for (var k = 8; k >= 0; k--) {
@@ -160,7 +164,7 @@ fn die(q: Part) { put(q.pos.xy, q.vol, q.vel.xy*.75); }
     if (any(np.xy < p.org+p.dx) || any(np.xy > hi)) { q.vel = vec3f(-q.vel.xy*.2, q.vel.z); np = vec3f(clamp(q.pos.xy, p.org+p.dx, hi), np.z); }
     let c = vec2i(floor((np.xy-p.org)/p.dx)); let i = ix(c); let G = Gs[i]; let s = S[i];
     if (G.y < 5.) {                                                 // a house: bounce off the walls, run down the roof
-      let a = textureLoad(oA, clamp(c, vec2i(0), vec2i(p.n)-1), 0); if (np.z < a.y && np.z > -a.z) { if (q.pos.z >= a.y-.006) { np.z = a.y+.0005; q.vel = vec3f(q.vel.xy*.8, abs(q.vel.z)*.15); } else { np = vec3f(q.pos.xy, np.z); q.vel = vec3f(-q.vel.xy*.2, q.vel.z*.8); } }
+      let a = un(oA[px(c)]); if (np.z < a.y && np.z > -a.z) { if (q.pos.z >= a.y-.006) { np.z = a.y+.0005; q.vel = vec3f(q.vel.xy*.8, abs(q.vel.z)*.15); } else { np = vec3f(q.pos.xy, np.z); q.vel = vec3f(-q.vel.xy*.2, q.vel.z*.8); } }
       q.pos = np; continue;
     }
     if (np.z < G.x-.006 && q.pos.z < G.x-.006) { np = vec3f(q.pos.xy, np.z); q.vel = vec3f(-q.vel.xy*.25, q.vel.z); q.pos = np; let j = ix(vec2i(floor((np.xy-p.org)/p.dx))); if (np.z < Gs[j].x+S[j].x) { die(q); q.vol = 0.; break; } continue; }
@@ -176,9 +180,9 @@ fn die(q: Part) { put(q.pos.xy, q.vol, q.vel.xy*.75); }
 const APPLY = COMMON + /* wgsl */`
 @group(0) @binding(1) var<storage,read_write> S: array<vec4f>;
 @group(0) @binding(2) var<storage,read_write> dep: array<i32>;
-@group(0) @binding(4) var F: texture_2d<f32>;
-@group(0) @binding(5) var Fo: texture_storage_2d<rgba16float,write>;
-@group(0) @binding(6) var sm: sampler;
+@group(0) @binding(4) var<storage,read> F: array<vec2u>;
+@group(0) @binding(5) var<storage,read_write> Fo: array<vec2u>;
+fn at(q: vec2f) -> vec4f { let i = vec2i(floor(q)); let f = fract(q); return mix(mix(un(F[px(i)]), un(F[px(i+vec2i(1,0))]), f.x), mix(un(F[px(i+vec2i(0,1))]), un(F[px(i+vec2i(1,1))]), f.x), f.y); }
 @compute @workgroup_size(8,8) fn apply(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= p.n)) { return; }
   let c = vec2i(id.xy); let i = ix(c); var s = S[i]; let q = i*4u; let d = vec3f(f32(dep[q]), f32(dep[q+1u]), f32(dep[q+2u]))/FX; let land = f32(dep[q+3u])/FX;
@@ -187,8 +191,8 @@ const APPLY = COMMON + /* wgsl */`
     s.x = h; S[i] = s; dep[q] = 0; dep[q+1u] = 0; dep[q+2u] = 0; dep[q+3u] = 0;
   }
   // silt, foam, churn and wetness of the ground
-  let W = S[ix(c-vec2i(1,0))]; let O = S[ix(c-vec2i(0,1))]; let v = .5*vec2f(s.y+W.y, s.z+O.z); let uv = (vec2f(id.xy)+.5)/vec2f(p.n);
-  let o = textureLoad(F, id.xy, 0); let sz = p.dx*vec2f(p.n); var f = textureSampleLevel(F, sm, uv-v*p.fdt/sz, 0.);
+  let W = S[ix(c-vec2i(1,0))]; let O = S[ix(c-vec2i(0,1))]; let v = .5*vec2f(s.y+W.y, s.z+O.z); 
+  let o = un(F[px(c)]); var f = at(vec2f(id.xy)-v*p.fdt/p.dx);
   let E = S[ix(c+vec2i(1,0))]; let N = S[ix(c+vec2i(0,1))]; let div = (s.y-W.y+s.z-O.z)/p.dx; let rot = abs((E.z-W.z)-(N.y-O.y))*.5/p.dx; let sp = length(v); let x = p.org.x+(f32(id.x)+.5)*p.dx;
   if (s.x < 3e-4) { f = vec4f(o.x, o.y*exp(-p.fdt*3.), 0., 0.); }
   let wetg = smoothstep(0., 7e-4, s.x); let soil = smoothstep(.02, .10, x);
@@ -196,14 +200,14 @@ const APPLY = COMMON + /* wgsl */`
   let mud = f.x+p.fdt*soil*(1.-f.x)*min(sp*.055/max(s.x, .004), 14.);
   let turb = clamp(f.z*exp(-p.fdt*2.2)+p.fdt*(br*.9+land*260.), 0., 1.2);
   let foam = clamp(f.y*exp(-p.fdt*.8)+p.fdt*(max(0., turb-.20)*1.6+min(land*60., 8.))*max(0., .72-f.y), 0., 1.);
-  textureStore(Fo, id.xy, vec4f(clamp(mud, 0., 1.), foam, turb, max(o.w-p.fdt*.004, wetg)));
+  Fo[px(c)] = pk(vec4f(clamp(mud, 0., 1.), foam, turb, max(o.w-p.fdt*.004, wetg)));
 }`;
 const SURF = COMMON + FLOW + /* wgsl */`
 @group(0) @binding(1) var<storage,read> S: array<vec4f>;
 @group(0) @binding(2) var<storage,read> Gs: array<vec4f>;
 @group(0) @binding(3) var<storage,read_write> E: array<vec2f>;
 @group(0) @binding(4) var<storage,read_write> R: array<vec4f>;
-@group(0) @binding(5) var N: texture_storage_2d<rgba16float,write>;
+@group(0) @binding(5) var<storage,read_write> N: array<vec2u>;
 @group(0) @binding(6) var<storage,read_write> B: array<vec4f>;
 @group(0) @binding(7) var<storage,read> bed: array<f32>;
 fn wet(i: u32) -> bool { return S[i].x > 4e-4 && Gs[i].y > 1. && (S[i].x > .005 || Gs[i].x-bed[i] < .006); }
@@ -221,13 +225,13 @@ fn sm(c: vec2i, d: f32) -> f32 { return .25*el(c, d)+.125*(el(c+vec2i(1,0), d)+e
 @compute @workgroup_size(8,8) fn s2(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= p.n)) { return; }
   let c = vec2i(id.xy); let i = ix(c); let e = E[i]; let s = S[i]; let W = S[ix(c-vec2i(1,0))]; let O = S[ix(c-vec2i(0,1))]; let v = .5*vec2f(s.y+W.y, s.z+O.z);
-  if (e.x < -5.) { R[i] = vec4f(Gs[i].x-.03, 0., 0., 0.); textureStore(N, id.xy, vec4f(0.)); return; }
+  if (e.x < -5.) { R[i] = vec4f(Gs[i].x-.03, 0., 0., 0.); N[px(c)] = vec2u(0u); return; }
   let q = 1.; let dx = (sm(c+vec2i(1,0), e.x)-sm(c-vec2i(1,0), e.x))*.5/p.dx; let dy = (sm(c+vec2i(0,1), e.x)-sm(c-vec2i(0,1), e.x))*.5/p.dx; let m = sm(c, e.x);
   let lap = (sm(c+vec2i(1,0), e.x)+sm(c-vec2i(1,0), e.x)+sm(c+vec2i(0,1), e.x)+sm(c-vec2i(0,1), e.x)-4.*m)/(p.dx*p.dx);
   // a bore is one cell wide: spread it over a few so that it reads as a wave front and not as a crack
   let k = smoothstep(.22, .70, length(vec2f(dx, dy))); var sl = vec2f(dx, dy); var top = m;
   if (k > 0.) { let a = sm(c+vec2i(3,0), e.x); let b = sm(c-vec2i(3,0), e.x); let g1 = sm(c+vec2i(0,3), e.x); let h = sm(c-vec2i(0,3), e.x); sl = mix(sl, vec2f(a-b, g1-h)/(6.*p.dx), k*.8); top = mix(m, .4*m+.15*(a+b+g1+h), k*.6*smoothstep(.004, .012, e.y)); }
-  R[i] = vec4f(top, e.y, v); textureStore(N, id.xy, vec4f(sl, e.y, lap));
+  R[i] = vec4f(top, e.y, v); N[px(c)] = pk(clamp(vec4f(sl, e.y, lap), vec4f(-6e4), vec4f(6e4)));
 }
 @compute @workgroup_size(8,8) fn pack(@builtin(global_invocation_id) id: vec3u) {     // half resolution copy for the rigid bodies
   let m = p.n/2u; if (any(id.xy >= m)) { return; } let c = vec2i(id.xy)*2; let i = ix(c); let s = S[i]; let G = Gs[i]; let W = S[ix(c-vec2i(1,0))]; let O = S[ix(c-vec2i(0,1))];
@@ -257,26 +261,31 @@ struct O { @location(0) a: vec4f, @location(1) b: vec4f };
 }`;
 
 export const JET_MAX = 256;
+/** descriptors of everything the water needs, for GPU.build */
+export function waterPipes(gpu) {
+  const P = { geom: gpu.compute(GEOM, 'geom'), vel: gpu.compute(STEP, 'vel'), hgt: gpu.compute(STEP, 'hgt'), apply: gpu.compute(APPLY, 'apply'), s1: gpu.compute(SURF, 's1'), s2: gpu.compute(SURF, 's2'), pack: gpu.compute(SURF, 'pack') };
+  for (const e of ['sink', 'jet', 'emit', 'fly']) P[e] = gpu.compute(EMIT, e);
+  const mod = gpu.module(RASTER, 'raster'), max = { color: { operation: 'max', srcFactor: 'one', dstFactor: 'one' }, alpha: { operation: 'max', srcFactor: 'one', dstFactor: 'one' } }, add = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
+  P.raster = ({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: 'rgba16float', blend: max }, { format: 'rgba16float', blend: add }] }, primitive: { topology: 'triangle-strip' } });
+  return P;
+}
 export class Water {
-  constructor(gpu, bed, nx, ny, o) {
+  constructor(gpu, bed, nx, ny, o, pipes) {
     const d = gpu.device; this.gpu = gpu; this.nx = nx; this.ny = ny; this.dx = SIZE[0] / nx; this.o = o; const n = this.n = nx * ny, C = GPUBufferUsage.COPY_SRC, T = GPUTextureUsage;
     this.umax = 3.4; this.dtMax = .25 * this.dx / this.umax; this.vp = o.vp; this.frame = 0;
     this.U = gpu.uniform(64); this.S0 = gpu.storage(n * 16); this.S1 = gpu.storage(n * 16); this.G = gpu.storage(n * 16); this.bed = gpu.storage(n * 4, bed); this.dep = gpu.storage(n * 16); this.ctr = gpu.storage(16);
     this.parts = gpu.storage((o.poolA + o.poolB) * 32); this.jets = gpu.storage(JET_MAX * 64); this.E = gpu.storage(n * 8); this.R = gpu.storage(n * 16);
     this.mx = nx >> 1; this.my = ny >> 1; this.B = gpu.storage(this.mx * this.my * 16);
     const tex = (f, u) => gpu.texture([nx, ny], f, u | T.TEXTURE_BINDING);
-    this.oA = tex('rgba16float', T.RENDER_ATTACHMENT); this.oB = tex('rgba16float', T.RENDER_ATTACHMENT); this.F = [0, 1].map(() => tex('rgba16float', T.STORAGE_BINDING | T.COPY_DST)); this.N = tex('rgba16float', T.STORAGE_BINDING);
-    this.vA = this.oA.createView(); this.vB = this.oB.createView(); this.vF = this.F.map(t => t.createView()); this.vN = this.N.createView();
-    const lin = this.lin = d.createSampler({ magFilter: 'linear', minFilter: 'linear' });
-    const P = this.P = { geom: gpu.compute(GEOM, 'geom'), vel: gpu.compute(STEP, 'vel'), hgt: gpu.compute(STEP, 'hgt'), apply: gpu.compute(APPLY, 'apply'), s1: gpu.compute(SURF, 's1'), s2: gpu.compute(SURF, 's2'), pack: gpu.compute(SURF, 'pack') };
-    for (const e of ['sink', 'jet', 'emit', 'fly']) P[e] = gpu.compute(EMIT, e);
-    const mod = gpu.module(RASTER, 'raster'), max = { color: { operation: 'max', srcFactor: 'one', dstFactor: 'one' }, alpha: { operation: 'max', srcFactor: 'one', dstFactor: 'one' } }, add = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
-    P.raster = d.createRenderPipeline({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: 'rgba16float', blend: max }, { format: 'rgba16float', blend: add }] }, primitive: { topology: 'triangle-strip' } });
+    this.oA = tex('rgba16float', T.RENDER_ATTACHMENT | T.COPY_SRC); this.oB = tex('rgba16float', T.RENDER_ATTACHMENT | T.COPY_SRC); this.F = tex('rgba16float', T.COPY_DST); this.N = tex('rgba16float', T.COPY_DST);
+    this.row = Math.ceil(nx / 32) * 32; const pic = () => gpu.storage(this.row * ny * 8); this.bA = pic(); this.bB = pic(); this.bF = [pic(), pic()]; this.bN = pic();
+    this.vA = this.oA.createView(); this.vB = this.oB.createView(); this.vF = this.F.createView(); this.vN = this.N.createView();
+    const P = this.P = pipes;
     const U = this.U, b = (p, r) => gpu.bind(P[p], { 0: U, ...r });
     this.g = {
-      geom: b('geom', { 1: this.G, 2: this.bed, 3: this.vA, 4: this.vB }), vel: b('vel', { 1: this.S0, 2: this.S1, 3: this.G }), hgt: b('hgt', { 1: this.S1, 2: this.S0, 3: this.G }),
-      sink: b('sink', { 4: this.dep, 6: this.jets }), jet: b('jet', { 2: this.G, 3: this.parts, 4: this.dep, 6: this.jets }), emit: b('emit', { 1: this.S0, 2: this.G, 3: this.parts, 5: this.ctr }), fly: b('fly', { 1: this.S0, 2: this.G, 3: this.parts, 4: this.dep, 7: this.vA }),
-      apply: [0, 1].map(k => b('apply', { 1: this.S0, 2: this.dep, 4: this.vF[k], 5: this.vF[1 - k], 6: lin })), s1: b('s1', { 1: this.S0, 2: this.G, 3: this.E, 7: this.bed }), s2: b('s2', { 1: this.S0, 2: this.G, 3: this.E, 4: this.R, 5: this.vN }), pack: b('pack', { 1: this.S0, 2: this.G, 6: this.B }) };
+      geom: b('geom', { 1: this.G, 2: this.bed, 3: this.bA, 4: this.bB }), vel: b('vel', { 1: this.S0, 2: this.S1, 3: this.G }), hgt: b('hgt', { 1: this.S1, 2: this.S0, 3: this.G }),
+      sink: b('sink', { 4: this.dep, 6: this.jets }), jet: b('jet', { 2: this.G, 3: this.parts, 4: this.dep, 6: this.jets }), emit: b('emit', { 1: this.S0, 2: this.G, 3: this.parts, 5: this.ctr }), fly: b('fly', { 1: this.S0, 2: this.G, 3: this.parts, 4: this.dep, 7: this.bA }),
+      apply: [0, 1].map(k => b('apply', { 1: this.S0, 2: this.dep, 4: this.bF[k], 5: this.bF[1 - k] })), s1: b('s1', { 1: this.S0, 2: this.G, 3: this.E, 7: this.bed }), s2: b('s2', { 1: this.S0, 2: this.G, 3: this.E, 4: this.R, 5: this.bN }), pack: b('pack', { 1: this.S0, 2: this.G, 6: this.B }) };
     this.u = new ArrayBuffer(64); this.uf = new Float32Array(this.u); this.ui = new Uint32Array(this.u);
     this.field = new Float32Array(this.mx * this.my * 4); this.hasField = false; this.epoch = 0;
     this.stage = [0, 1, 2].map(() => ({ b: d.createBuffer({ size: this.mx * this.my * 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }), busy: false }));
@@ -289,7 +298,7 @@ export class Water {
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = ORG[0] + (i + .5) * dx, k = i + j * nx; if (x < -.0145 - dx / 2) { const h = Math.max(0, level - bedData[k]); S[k * 4] = h; V += h; } }
     this.volume = V * dx * dx; q.writeBuffer(this.S0, 0, S); q.writeBuffer(this.S1, 0, S);
     const e = this.gpu.device.createCommandEncoder(); e.clearBuffer(this.parts); e.clearBuffer(this.dep); e.clearBuffer(this.ctr); q.submit([e.finish()]);
-    if (!keepWet) { const h = new Uint16Array(this.n * 4); for (let k = 0; k < this.n; k++) { if (S[k * 4] > 0) { h[k * 4] = 0x2c00; h[k * 4 + 3] = 0x3c00; } } for (const t of this.F) q.writeTexture({ texture: t }, h, { bytesPerRow: nx * 8 }, [nx, ny]); }      // silt 0.25 in the pond
+    if (!keepWet) { const w = this.row, h = new Uint16Array(w * ny * 4); for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (S[(j * nx + i) * 4] > 0) { const k = (j * w + i) * 4; h[k] = 0x2c00; h[k + 3] = 0x3c00; } for (const b of this.bF) q.writeBuffer(b, 0, h); q.writeTexture({ texture: this.F }, h, { bytesPerRow: w * 8 }, [nx, ny]); }      // silt 0.25 in the pond
     this.epoch++; this.hasField = false; this.ringA = 0;
   }
   /** jets: [{x,y,z,hy,hz,vx,vy,vz,n,spread}] n = particles this frame */
@@ -305,6 +314,7 @@ export class Water {
     this.gpu.q.writeBuffer(U, 0, this.u); if (nj) this.gpu.q.writeBuffer(this.jets, 0, this.jd, 0, nj * 64);
     const r = enc.beginRenderPass({ colorAttachments: [{ view: this.vA, loadOp: 'clear', storeOp: 'store', clearValue: [-10, -10, -10, 0] }, { view: this.vB, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
     r.setPipeline(P.raster); r.setBindGroup(0, g.raster); r.draw(4, nbody); r.end();
+    const pic = b => ({ buffer: b, bytesPerRow: this.row * 8 }), all = [nx, ny]; enc.copyTextureToBuffer({ texture: this.oA }, pic(this.bA), all); enc.copyTextureToBuffer({ texture: this.oB }, pic(this.bB), all);
     const c = enc.beginComputePass(this.ts ? { timestampWrites: this.ts } : undefined), run = (k, x = wx, y = wy, b = g[k]) => { c.setPipeline(P[k]); c.setBindGroup(0, b); c.dispatchWorkgroups(x, y); };
     run('geom');
     if (steps) {
@@ -312,7 +322,7 @@ export class Water {
       for (let k = 0; k < steps; k++) { run('vel'); run('hgt'); }
       run('emit'); run('fly', Math.ceil((this.o.poolA + this.o.poolB) / 64), 1); run('apply', wx, wy, g.apply[this.cur]); this.cur = 1 - this.cur;
     }
-    run('s1'); run('s2'); run('pack', Math.ceil(this.mx / 8), Math.ceil(this.my / 8)); c.end(); this.steps = steps;
+    run('s1'); run('s2'); run('pack', Math.ceil(this.mx / 8), Math.ceil(this.my / 8)); c.end(); this.steps = steps; enc.copyBufferToTexture(pic(this.bN), { texture: this.N }, all); if (steps) enc.copyBufferToTexture(pic(this.bF[this.cur]), { texture: this.F }, all);
     const st = this.stage.find(s => !s.busy); this.pend = null;
     if (st) { enc.copyBufferToBuffer(this.B, 0, st.b, 0, st.b.size); st.busy = true; this.pend = { st, epoch: this.epoch }; }
   }
@@ -329,5 +339,5 @@ export class Water {
     for (let k = 0; k < Q.length; k += 8) if (Q[k + 3] > 0) { v += Q[k + 3]; n++; }
     a.destroy(); b.destroy(); const c = this.dx * this.dx * 1000; return { cells: h * c, falling: w * c, parts: v * 1000, total: (h + w) * c + v * 1000, start: this.volume * 1000, alive: n, bad, umax: um, pond: pond * c, pit: pit * c };
   }
-  destroy() { for (const k of ['U', 'S0', 'S1', 'G', 'bed', 'dep', 'ctr', 'parts', 'jets', 'E', 'R', 'B', 'oA', 'oB', 'N']) this[k].destroy(); this.F.forEach(t => t.destroy()); this.stage.forEach(s => s.b.destroy()); }
+  destroy() { for (const k of ['U', 'S0', 'S1', 'G', 'bed', 'dep', 'ctr', 'parts', 'jets', 'E', 'R', 'B', 'oA', 'oB', 'N', 'F', 'bA', 'bB', 'bN']) this[k].destroy(); this.bF.forEach(b => b.destroy()); this.stage.forEach(s => s.b.destroy()); }
 }

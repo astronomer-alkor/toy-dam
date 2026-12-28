@@ -1,8 +1,8 @@
 import { openGPU } from './gpu.js';
 import { ORG, SIZE, LEVEL, WALL_Y, height, town, makePads, bricks } from './world.js';
-import { Water } from './water.js';
+import { Water, waterPipes } from './water.js';
 import { Physics, initPhysics } from './physics.js';
-import { Renderer, TIERS } from './render.js';
+import { Renderer, TIERS, scenePipes } from './render.js';
 import { Orbit, listen, rayAt } from './input.js';
 import * as L from './i18n.js';
 
@@ -11,12 +11,13 @@ const SPEED = .55, SLOW = .11, manual = args.has('manual');
 let gpu, ctx, format, G = null, running = false, raf = 0, last = 0, slow = false, speed = SPEED, level = LEVEL.def, order = ['high', 'med', 'low'], tier, scale = 1, moved = null, poked = false, pendingLevel = null, cam, busy = false;
 const orbit = new Orbit(), perf = { n: 0, dt: 0, gpu: 0, cpu: 0, fps: 0, bad: 0, good: 0 };
 
-function message(a, b, reload) { const m = $('msg'); m.hidden = false; m.querySelector('h1').dataset.t = a; m.querySelector('p').dataset.t = b; const r = m.querySelector('button'); r.hidden = !reload; r.onclick = () => location.reload(); $('bar').hidden = $('hint').hidden = true; $('lang').hidden = false; L.apply(); $('fade').classList.remove('on'); }
+function message(a, b, reload) { $('load').hidden = true; const m = $('msg'); m.hidden = false; m.querySelector('h1').dataset.t = a; m.querySelector('p').dataset.t = b; const r = m.querySelector('button'); r.hidden = !reload; r.onclick = () => location.reload(); $('bar').hidden = $('hint').hidden = true; $('lang').hidden = false; L.apply(); $('fade').classList.remove('on'); }
 
 async function start(name) { // builds the whole town at one level of detail
-  stop(); tier = name; const q = TIERS[name], items = town(); if (moved) items.forEach((o, i) => { if (moved[i]) { o.x = moved[i][0]; o.y = moved[i][1]; } });
+  const q = TIERS[name], sp = scenePipes(gpu, q, format), pipes = await gpu.build({ ...waterPipes(gpu), ...sp.pipes }, (n, all) => $('load').style.setProperty('--p', n / all));
+  stop(); tier = name; const items = town(); if (moved) items.forEach((o, i) => { if (moved[i]) { o.x = moved[i][0]; o.y = moved[i][1]; } });
   const g = { items }; makePads(town()); const bed = new Float32Array(q.nx * q.ny), dx = SIZE[0] / q.nx; for (let j = 0; j < q.ny; j++) for (let i = 0; i < q.nx; i++) bed[j * q.nx + i] = height(ORG[0] + (i + .5) * dx, ORG[1] + (j + .5) * dx);
-  g.water = new Water(gpu, bed, q.nx, q.ny, q); g.phys = new Physics(items, g.water); g.phys.level0 = level; g.view = new Renderer(gpu, ctx, format, q, bed, items, g.phys.bricksDef); g.water.setBodies(g.view.bodyBuf); g.water.reset(level); g.view.attach(g.water); g.time = 0;
+  g.water = new Water(gpu, bed, q.nx, q.ny, q, pipes); g.phys = new Physics(items, g.water); g.phys.level0 = level; g.view = new Renderer(gpu, ctx, format, q, bed, items, g.phys.bricksDef, sp.layouts, pipes); g.water.setBodies(g.view.bodyBuf); g.water.reset(level); g.view.attach(g.water); g.time = 0;
   if (gpu.device.features.has('timestamp-query')) { g.qs = gpu.device.createQuerySet({ type: 'timestamp', count: 2 }); g.qb = gpu.buffer(16, GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC); g.qr = gpu.device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }); g.water.ts = { querySet: g.qs, beginningOfPassWriteIndex: 0 }; }
   G = g; perf.n = perf.dt = perf.bad = perf.good = 0; size();
 }
@@ -80,10 +81,10 @@ function run() { const on = !document.hidden && !manual; if (on && !running) { l
 async function boot() {
   L.apply(); $('lang').onclick = () => L.toggle(); [gpu] = await Promise.all([openGPU().catch(() => null), initPhysics()]); if (!gpu) return message('nogpu', 'nogpu2');
   ctx = canvas.getContext('webgpu'); format = navigator.gpu.getPreferredCanvasFormat(); ctx.configure({ device: gpu.device, format, alphaMode: 'opaque' });
-  gpu.device.lost.then(i => { if (i.reason === 'destroyed') return; cancelAnimationFrame(raf); G = null; message('lost', 'lost2', true); }); gpu.device.addEventListener('uncapturederror', e => console.error(e.error.message.slice(0, 900)));
+  gpu.device.lost.then(i => { if (i.reason === 'destroyed') return; cancelAnimationFrame(raf); G = null; message('lost', 'lost2', true); }); let bad = 0; gpu.device.addEventListener('uncapturederror', e => { console.error(e.error.message.slice(0, 900)); if (++bad === 40) { cancelAnimationFrame(raf); G = null; message('broke', 'lost2', true); } });      // every frame fails: say so instead of showing black
   const small = Math.min(screen.width, screen.height) < 900 && (navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches), soft = gpu.adapter.isFallbackAdapter || gpu.adapter.info?.isFallbackAdapter; if (args.has('stats')) $('stats').hidden = false;
   try { sessionStorage.removeItem('toy-dam-try'); } catch {}
-  await start(args.get('tier') in TIERS ? args.get('tier') : soft || small ? 'low' : 'high'); wire(); $('bar').hidden = $('lang').hidden = $('hint').hidden = false; $('fade').classList.remove('on'); run();
+  await start(args.get('tier') in TIERS ? args.get('tier') : soft || small ? 'low' : 'high'); wire(); $('bar').hidden = $('lang').hidden = $('hint').hidden = false; $('load').hidden = true; $('fade').classList.remove('on'); run();
 }
 boot().catch(e => { console.error(e); message('broke', 'lost2', true); });
 if (args.has('manual') || args.has('stats')) window.dam = { frame, project, reset, orbit, perf, hands, start, get G() { return G; }, get cam() { return cam; }, setLevel(v) { pendingLevel = v; }, slow(v) { slow = v; } };

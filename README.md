@@ -50,6 +50,8 @@ Measured on an Apple M4 Pro in headless Chromium at 1920 × 1080, high detail, d
 
 If frames get slow the page first lowers the resolution, then the level of detail. Phones start at the low level: 400 × 180 cells and up to 57,344 particles.
 
+The first visit in Safari is slow, because Safari builds the shaders one at a time: about 6 seconds on the same Mac with an empty cache, longer on a phone. There is a progress bar. Later visits take about a second.
+
 ## What is simplified
 
 - Inside the height field water has one depth and one speed per cell. It cannot curl over or run under itself.
@@ -58,7 +60,7 @@ If frames get slow the page first lowers the resolution, then the level of detai
 - Houses do not break. They slowly take on water and sink lower.
 - The ground does not wash away. Silt is only colour.
 - Particles do not collide with each other, only with the ground, bodies and water.
-- It has not been tried on a real phone or in Safari yet, only in Chromium with touch emulation.
+- The current version has been checked in Chromium and in Safari's engine on a Mac at phone size. It has not been confirmed on a real iPhone yet.
 
 ## Licence
 

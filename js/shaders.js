@@ -17,9 +17,11 @@ export const SCENE = CAM + /* wgsl */`
 const PI = 3.14159265; const SUN = vec3f(6.6, 5.75, 4.55);
 fn n3(p: vec3f) -> vec4f { return textureSample(nz3, rep, p); }
 fn ss(a: f32, b: f32, x: f32) -> f32 { return smoothstep(a, b, x); }
+fn hs(q: vec2f) -> f32 { let a = fract(q*vec2f(.1031, .1030)); let d = dot(a, a.yx+33.33); return fract((a.x+d)*(a.y+d)*17.3); }
+fn vs2(q: vec2f) -> f32 { let i = floor(q); let f = fract(q); let u = f*f*(3.-2.*f); return mix(mix(hs(i), hs(i+vec2f(1.,0.)), u.x), mix(hs(i+vec2f(0.,1.)), hs(i+vec2f(1.,1.)), u.x), u.y); }
 fn sky(d: vec3f) -> vec3f {
   let z = max(d.z, 0.); var c = mix(vec3f(.62, .74, .88), vec3f(.13, .27, .60), pow(z, .55))*1.25; let q = d.xy/(z+.18);
-  let w = textureSampleLevel(nz3, rep, vec3f(q*.10, .31), 0.).r*.62+textureSampleLevel(nz3, rep, vec3f(q*.27, .77), 0.).r*.38; c = mix(c, vec3f(1.55, 1.50, 1.42), ss(.50, .66, w)*ss(.0, .25, z)*.85);
+  let w = .5+(vs2(q*.9+vec2f(739., 1256.3))*.44+vs2(q*2.1+31.)*.33+vs2(q*4.9+3.)*.23-.5)*.92; c = mix(c, vec3f(1.55, 1.50, 1.42), ss(.50, .66, w)*ss(.0, .25, z)*.85);
   let s = max(dot(d, C.sun), 0.); c += vec3f(1., .86, .62)*(pow(s, 6.)*.35+pow(s, 60.)*.9); return mix(c, vec3f(.22, .20, .15), ss(.02, -.08, d.z));
 }
 fn envd(n: vec3f) -> vec3f { if (C.flags > .5) { return mix(vec3f(.16, .15, .11), vec3f(.55, .66, .85), n.z*.5+.5); } return textureSampleLevel(env, lin, n, 4.6).rgb*mix(.75, 1., n.z*.5+.5)+vec3f(.26,.19,.12)*SUN*.075*(1.-n.z); }
@@ -43,27 +45,33 @@ fn light(p: vec3f, n0: vec3f, s: Surf, sun: f32) -> Out {
 const MUD = vec3f(.200, .135, .078); const DUST = vec3f(.27, .195, .125);
 fn wetten(s: Surf, w: f32, por: f32, md: f32) -> Surf { var r = s; r.alb = mix(r.alb, MUD, md*w); r.alb *= mix(1., 1.-.5*por, w); r.rough = mix(r.rough, mix(.28, .46, por), w); r.h *= 1.-.4*w; r.f0 = mix(r.f0, .035, w*(1.-s.metal)); return r; }
 `;
+// one vertex shader for everything: the first instance says what is drawn
+export const INST = 1 << 20, STILL = 1 << 21, LAWN_V = 1 << 24;
 const BODY = /* wgsl */`
+const INST = 1048576u; const STILL = 2097152u;
 struct Body { pos: vec3f, kind: f32, q: vec4f, wet: vec4f, half: vec3f, tint: f32, vel: vec3f, mode: f32 };
 fn rot(q: vec4f, v: vec3f) -> vec3f { let t = 2.*cross(q.xyz, v); return v+q.w*t+cross(q.xyz, t); }`;
 export const OBJECTS = SCENE + BODY + /* wgsl */`
 struct Inst { pos: vec3f, s: f32, yaw: f32, tx: f32, ty: f32, rnd: f32 };
 @group(1) @binding(0) var<storage,read> bodies: array<Body>;
 @group(1) @binding(1) var<storage,read> insts: array<Inst>;
+@group(1) @binding(2) var<storage,read> silt: array<vec2u>;      // last number: wetness of the ground
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) c: vec4f, @location(3) g: vec4f };
 struct V { @builtin(position) pos: vec4f, @location(0) w: vec3f, @location(1) n: vec3f, @location(2) c: vec4f, @location(3) g: vec3f, @location(4) @interpolate(flat) m: u32, @location(5) x: f32, @location(6) wl: f32, @location(7) lz: f32 };
 fn mk(w: vec3f, n: vec3f, v: VI) -> V { var o: V; o.pos = C.vp*vec4f(w, 1.); o.w = w; o.n = n; o.c = vec4f(v.c.rgb*v.c.rgb, v.c.a); o.g = v.g.xyz; o.x = v.g.w; o.m = u32(v.n.w*127.+.5); o.wl = -1.; o.lz = v.p.z; return o; }
-@vertex fn body(v: VI, @builtin(instance_index) i: u32) -> V {
+fn body(v: VI, i: u32) -> V {
   let b = bodies[i]; let brick = b.kind > 9.5; var o = mk(b.pos+rot(b.q, v.p-vec3f(0., 0., select(b.kind, 0., brick))), rot(b.q, v.n.xyz), v); o.lz += .1; let u = clamp(v.p.xy/max(b.half.xy, vec2f(.004))*.5+.5, vec2f(0.), vec2f(1.)); o.wl = mix(mix(b.wet.x, b.wet.y, u.x), mix(b.wet.z, b.wet.w, u.x), u.y)+.1;
   if (brick) { o.lz += .1; o.wl += .1; let r = fract(sin(f32(i)*12.99)*4375.5); o.c = vec4f(o.c.rgb*(.72+.56*r)*vec3f(1., .96+.1*fract(r*7.), .94+.14*fract(r*13.)), o.c.a); o.g += vec3f(r, fract(r*5.), fract(r*9.)); } return o;
 }
-@vertex fn still(v: VI) -> V { var o = mk(v.p, v.n.xyz, v); o.wl = -3.; return o; }
-@vertex fn inst(v: VI, @builtin(instance_index) i: u32) -> V {
+fn still(v: VI) -> V { var o = mk(v.p, v.n.xyz, v); o.wl = -3.; return o; }
+fn inst(v: VI, i: u32) -> V {
   let b = insts[i]; let c = cos(b.yaw); let s = sin(b.yaw); var p = v.p*b.s; var n = v.n.xyz; p += vec3f(p.z*b.tx, p.z*b.ty, 0.); let g = v.n.w*127. > 15.5;
   if (g) { let k = p.z*p.z*(1.4+sin(C.time*1.7+b.pos.x*5.+b.pos.y*3.)*.8); p.x += k*.9; }
-  p = vec3f(c*p.x-s*p.y, s*p.x+c*p.y, p.z); n = vec3f(c*n.x-s*n.y, s*n.x+c*n.y, n.z); var o = mk(b.pos+p, n, v); o.g = p*3.+b.rnd; o.x = b.rnd; return o;
+  p = vec3f(c*p.x-s*p.y, s*p.x+c*p.y, p.z); n = vec3f(c*n.x-s*n.y, s*n.x+c*n.y, n.z); var o = mk(b.pos+p, n, v); o.g = p*3.+b.rnd; o.x = b.rnd;
+  if (!g) { let q = vec2i(floor((b.pos.xy-C.box.xy)/C.dx)); let N = vec2i(C.box.zw/C.dx+.5); o.wl = 0.; if (all(q >= vec2i(0)) && all(q < N)) { o.wl = unpack2x16float(silt[q.x+q.y*((N.x+31)/32*32)].y).y; } } return o;
 }
-@fragment fn fs(v: V, @builtin(front_facing) ff: bool) -> Out {
+@vertex fn vs(v: VI, @builtin(instance_index) i: u32) -> V { if (i >= STILL) { return still(v); } if (i >= INST) { return inst(v, i-INST); } return body(v, i); }
+@fragment fn fs(v: V) -> Out {
   var n = normalize(v.n); let m = v.m; var s = Surf(v.c.rgb, .7, 0., 0., 0., .04); let g = v.g; let V0 = normalize(C.eye-v.w); if (dot(n, V0) < 0. && (m == 10u || m == 11u || m == 13u || m == 16u)) { n = -n; }
   let gx = dpdx(g); let gy = dpdy(g); let a = n3(g*vec3f(3.1, 26., 26.)); let b = n3(g*8.3); let c = n3(g*31.);                      // grain along the board; blotches; fine
   switch (m) {
@@ -89,28 +97,31 @@ fn mk(w: vec3f, n: vec3f, v: VI) -> V { var o: V; o.pos = C.vp*vec4f(w, 1.); o.w
   if (m < 15u && v.wl > -2.) {                                                                     // dust, then water
     let d = (.10+.24*max(n.z, 0.))*ss(.42, .75, b.a+.2*c.r)+.65*ss(.122, .1, v.lz+(b.r-.5)*.03); s.alb = mix(s.alb, DUST, clamp(d, 0., .8)*select(1., .3, m == 10u || m == 11u)); s.rough = mix(s.rough, .95, d*.6);
     let w = ss(-.004, .004, v.wl-v.lz+(b.r-.5)*.012)*f32(v.wl > -.4); s = wetten(s, w, select(.8, .2, m == 4u || m == 7u || m == 9u), ss(.45, .7, b.r)*.55);
-  } else if (m == 15u) { let uv = (v.w.xy-C.box.xy)/C.box.zw; s = wetten(s, textureSampleLevel(tF, lin, uv, 0.).a*f32(all(abs(uv-.5) < vec2f(.5))), .7, .25); }
+  } else if (m == 15u) { s = wetten(s, v.wl, .7, .25); }
   n = bump(v.w, n, s.h);
   let ng = normalize(v.n); return light(v.w, n, s, shadow(v.w, ng)*max(ss(-.02, .14, dot(ng, C.sun)), f32(s.tr > 0.)));
 }
-struct SV { @builtin(position) p: vec4f };
-@fragment fn none() {}
 `;
 export const SHADOW = CAM + BODY + /* wgsl */`
 struct Inst { pos: vec3f, s: f32, yaw: f32, tx: f32, ty: f32, rnd: f32 };
 @group(1) @binding(0) var<storage,read> bodies: array<Body>;
 @group(1) @binding(1) var<storage,read> insts: array<Inst>;
 @group(1) @binding(2) var<storage,read> bed: array<f32>;
-@vertex fn body(@location(0) p: vec3f, @builtin(instance_index) i: u32) -> @builtin(position) vec4f { let b = bodies[i]; return C.sun0*vec4f(b.pos+rot(b.q, p-vec3f(0., 0., select(b.kind, 0., b.kind > 9.5))), 1.); }
-@vertex fn still(@location(0) p: vec3f) -> @builtin(position) vec4f { return C.sun1*vec4f(p, 1.); }
-@vertex fn inst(@location(0) p: vec3f, @builtin(instance_index) i: u32) -> @builtin(position) vec4f { let b = insts[i]; let c = cos(b.yaw); let s = sin(b.yaw); let q = p*b.s; return C.sun0*vec4f(b.pos+vec3f(c*q.x-s*q.y, s*q.x+c*q.y, q.z), 1.); }
+@vertex fn vs(@location(0) p: vec3f, @builtin(instance_index) i: u32) -> @builtin(position) vec4f {
+  if (i >= STILL) { return C.sun1*vec4f(p, 1.); }
+  if (i >= INST) { let b = insts[i-INST]; let c = cos(b.yaw); let s = sin(b.yaw); let q = p*b.s; return C.sun0*vec4f(b.pos+vec3f(c*q.x-s*q.y, s*q.x+c*q.y, q.z), 1.); }
+  let b = bodies[i]; return C.sun0*vec4f(b.pos+rot(b.q, p-vec3f(0., 0., select(b.kind, 0., b.kind > 9.5))), 1.);
+}
 @vertex fn soil(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { let n = u32(C.grid.x); let x = f32(i%n); let y = f32(i/n); return C.sun0*vec4f(C.box.x+(x+.5)*C.dx, C.box.y+(y+.5)*C.dx, bed[i], 1.); }
 `;
 export const SOIL = SCENE + /* wgsl */`
 @group(1) @binding(0) var<storage,read> bed: array<f32>;
 struct V { @builtin(position) pos: vec4f, @location(0) w: vec3f, @location(1) n: vec3f, @location(2) road: f32 };
-@vertex fn town(@builtin(vertex_index) i: u32) -> V { let n = u32(C.grid.x); let x = f32(i%n); let y = f32(i/n); let w = vec3f(C.box.x+(x+.5)*C.dx, C.box.y+(y+.5)*C.dx, bed[i]); return V(C.vp*vec4f(w, 1.), w, vec3f(0.), 0.); }
-@vertex fn lawn(@location(0) p: vec3f, @location(1) n: vec4f) -> V { return V(C.vp*vec4f(p, 1.), p, n.xyz, 0.); }
+@group(1) @binding(1) var<storage,read> geo: array<u32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> V {
+  if (i >= 16777216u) { let k = (i-16777216u)*7u; let w = vec3f(bitcast<f32>(geo[k]), bitcast<f32>(geo[k+1u]), bitcast<f32>(geo[k+2u])); return V(C.vp*vec4f(w, 1.), w, unpack4x8snorm(geo[k+3u]).xyz, 0.); }      // lawn
+  let n = u32(C.grid.x); let x = f32(i%n); let y = f32(i/n); let w = vec3f(C.box.x+(x+.5)*C.dx, C.box.y+(y+.5)*C.dx, bed[i]); return V(C.vp*vec4f(w, 1.), w, vec3f(0.), 0.);
+}
 @fragment fn fs(v: V) -> Out {
   let uv = (v.w.xy-C.box.xy)/C.box.zw; let inn = dot(v.n, v.n) < .1; var n = normalize(v.n+vec3f(0.,0.,1e-6)); var f = vec4f(0.); var wa = vec4f(0.); var road = 0.;
   if (inn) { let q = textureSampleLevel(tG, lin, uv, 0.); n = normalize(vec3f(-q.xy, 1.)); road = q.z; f = textureSampleLevel(tF, lin, uv, 0.); wa = textureSampleLevel(tN, lin, uv, 0.); }
@@ -131,8 +142,8 @@ struct SK { @builtin(position) p: vec4f, @location(0) d: vec3f };
 @fragment fn fsky(v: SK) -> Out { return Out(vec4f(sky(normalize(v.d)), 1.), 0.); }
 `;
 export const FULL = /* wgsl */`
-struct FV { @builtin(position) p: vec4f, @location(0) uv: vec2f };
-@vertex fn full(@builtin(vertex_index) i: u32) -> FV { let q = vec2f(f32((i<<1u)&2u), f32(i&2u)); return FV(vec4f(q*2.-1., 0., 1.), vec2f(q.x, 1.-q.y)); }`;
+struct FV { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) k: u32 };      // k: which of two variants, from the first instance
+@vertex fn full(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> FV { let q = vec2f(f32((i<<1u)&2u), f32(i&2u)); return FV(vec4f(q*2.-1., 0., 1.), vec2f(q.x, 1.-q.y), k); }`;
 export const LINZ = CAM + FULL + /* wgsl */`
 @group(0) @binding(1) var dm: texture_depth_multisampled_2d;
 @fragment fn fs(v: FV) -> @location(0) f32 { let c = vec2i(v.p.xy); let z = min(textureLoad(dm, c, 0), textureLoad(dm, c, 2)); let n = C.misc.z; let f = C.misc.w; return n*f/(f-z*(f-n)); }`;
@@ -171,7 +182,7 @@ struct O { @location(0) a: vec4f, @location(1) b: vec4f };
   let sp = length(v.v); let dir = v.v/(sp+1e-4); var s = vec2f(0.); var fo = 0.; let T = .26;                    // ripples ride on the flow: two copies, faded in and out in turn, drawn out along the stream
   for (var k = 0; k < 2; k++) { let ph = fract(C.time/T+.5*f32(k)); let w = 1.-abs(ph*2.-1.); let cell = floor(C.time/T+.5*f32(k)); let x = v.w.xy-v.v*(ph-.5)*T+vec2f(cell*.37+f32(k)*.5, cell*.71); let al = dot(x, dir); let y = x-dir*al*min(sp*.45, .55);
     s += w*(textureSample(rip, rep, y*2.7).xy*1.0+textureSample(rip, rep, y*7.3+.3).xy*.75-.875); }
-  for (var k = 0; k < 2; k++) { let ph = fract(C.time/.13+.5*f32(k)); let w = 1.-abs(ph*2.-1.); let x = v.w.xy-v.v*(ph-.5)*.13; fo += w*(textureSample(nz3, rep, vec3f(x*3.1, .4)).r*.42+textureSample(nz3, rep, vec3f(x*13., .1)).r*.33+textureSample(nz3, rep, vec3f(x*37., .7)).r*.25); }
+  for (var k = 0; k < 2; k++) { let ph = fract(C.time/.13+.5*f32(k)); let w = 1.-abs(ph*2.-1.); let x = v.w.xy-v.v*(ph-.5)*.13; fo += w*(textureSample(rip, rep, x*3.1*.25+.4).a*.42+textureSample(rip, rep, x*13.*.25+.1).a*.33+textureSample(rip, rep, x*37.*.25+.7).a*.25); }
   let steep = length(q.xy);
   let calm = textureSample(rip, rep, v.w.xy*1.3+C.time*vec2f(.031,.017)).xy+textureSample(rip, rep, v.w.xy*2.1-C.time*vec2f(.023,-.029)).xy-1.;
   let amp = min(.03+.24*ss(.1, 1.3, sp)+.38*f.z, .62)*ss(.0008, .006, q.z); let sl = q.xy+s*amp+calm*.05*ss(.01, .05, q.z);
@@ -179,10 +190,10 @@ struct O { @location(0) a: vec4f, @location(1) b: vec4f };
   foam = max(foam, ss(.30, 1.0, steep)*ss(.12, .45, sp)*ss(.003, .009, q.z)*ss(.44, .64, fo)*.48*ss(.03, .07, v.w.x));                                    // broken water along a wave front
   foam = max(foam, ss(.0004, .0014, q.z)*ss(.0075, .0025, q.z)*ss(.22, .60, sp)*ss(.40, .64, fo)*.38);                               // and along the running edge
   if (steep > .5 && sp > .15) {                                                                                                                                   // a fall: fine threads running down it, foam where it lands
-    let ax = ss(-.25, .25, abs(dir.x)-abs(dir.y)); var th = 0.; for (var k = 0; k < 2; k++) { let ph = fract(C.time/.10+.5*f32(k)); let w = 1.-abs(ph*2.-1.); let x = v.w.xy-v.v*(ph-.5)*.10; let t1 = textureSampleLevel(nz3, rep, vec3f(x.y*13., x.x*2.6, .3), 0.).r*.55+textureSampleLevel(nz3, rep, vec3f(x.y*31., x.x*7., .8), 0.).r*.45; let t2 = textureSampleLevel(nz3, rep, vec3f(x.x*13., x.y*2.6, .3), 0.).r*.55+textureSampleLevel(nz3, rep, vec3f(x.x*31., x.y*7., .8), 0.).r*.45; th += w*mix(t2, t1, ax); }
+    let ax = ss(-.25, .25, abs(dir.x)-abs(dir.y)); var th = 0.; for (var k = 0; k < 2; k++) { let ph = fract(C.time/.10+.5*f32(k)); let w = 1.-abs(ph*2.-1.); let x = v.w.xy-v.v*(ph-.5)*.10; let t1 = textureSampleLevel(rip, rep, vec2f(x.y*13., x.x*2.6)*.25+.3, 0.).a*.55+textureSampleLevel(rip, rep, vec2f(x.y*31., x.x*7.)*.25+.8, 0.).a*.45; let t2 = textureSampleLevel(rip, rep, vec2f(x.x*13., x.y*2.6)*.25+.3, 0.).a*.55+textureSampleLevel(rip, rep, vec2f(x.x*31., x.y*7.)*.25+.8, 0.).a*.45; th += w*mix(t2, t1, ax); }
     foam = mix(foam, ss(.44, .68, th)*.60, ss(.5, .9, steep)); }
   foam = max(foam, ss(26., 70., q.w)*ss(.006, .016, q.z)*ss(.10, .4, sp)*ss(.40, .62, fo)*.6*ss(.03, .07, v.w.x));
-  let fz = v.w.xy-v.v*(fract(C.time/.13)-.5)*.13; foam *= .50+.75*ss(.36, .62, textureSample(nz3, rep, vec3f(v.w.xy*71., C.time*1.5)).r*.5+textureSample(nz3, rep, vec3f(fz*29., .2)).r*.5);          // bubbles
+  let fz = v.w.xy-v.v*(fract(C.time/.13)-.5)*.13; foam *= .50+.75*ss(.36, .62, textureSample(rip, rep, v.w.xy*17.7+C.time*vec2f(.13,-.09)).a*.5+textureSample(rip, rep, fz*7.3+.2).a*.5);          // bubbles
   return O(vec4f(z, sl, q.z), vec4f(f.x, foam, f.z, ss(.0002, .0013, q.z)));
 }`;
 export const DROPS = CAM + RAY + /* wgsl */`
@@ -204,8 +215,7 @@ fn vn(p: vec2f) -> f32 { let i = floor(p); let f = fract(p); let u = f*f*(3.-2.*
 @fragment fn thick(v: V) -> @location(0) vec2f { let d = 1.-dot(v.q, v.q); if (d < 0.) { discard; } let c = vec2i(v.pos.xy); if (v.z > textureLoad(zt, c, 0).r) { discard; } return sqrt(d)*v.r*2.*vec2f(1., v.a); }`;
 export const BLUR = CAM + FULL + /* wgsl */`
 @group(0) @binding(1) var a: texture_2d<f32>;
-override X: i32 = 1; override Y: i32 = 0;
-@fragment fn fs(v: FV) -> @location(0) f32 {
+@fragment fn fs(v: FV) -> @location(0) f32 { let X = i32(1u-v.k); let Y = i32(v.k);
   let c = vec2i(v.p.xy); let z = textureLoad(a, c, 0).r; let L = vec2i(textureDimensions(a))-1; let R = i32(clamp(.0085/(z+1e-3)*C.res.y*.5/C.ty, 2., 12.)); if (z <= 0.) { return 0.; } var s = z; var w = 1.; let e = .012;
   for (var i = 1; i <= R; i++) { let k = exp(-f32(i*i)/f32(R*R)*2.); for (var g = -1; g <= 1; g += 2) { let q = textureLoad(a, clamp(c+vec2i(X,Y)*i*g, vec2i(0), L), 0).r; if (q > 0.) { let d = (q-z)/e; let t = k*exp(-d*d); s += q*t; w += t; } } }
   return s/w;
@@ -251,8 +261,7 @@ fn glint(n: vec3f, V: vec3f, a: f32) -> f32 { let H = normalize(C.sun+V); let nh
 }`;
 export const DOWN = FULL + /* wgsl */`
 @group(0) @binding(0) var a: texture_2d<f32>; @group(0) @binding(1) var s: sampler;
-override FIRST: bool = false;
-@fragment fn fs(v: FV) -> @location(0) vec4f { let e = 1./vec2f(textureDimensions(a)); var c = vec3f(0.); for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { var q = textureSampleLevel(a, s, v.uv+vec2f(f32(x),f32(y))*e*1.3, 0.).rgb; if (FIRST) { q = min(q, vec3f(24.)); let l = max(q.r, max(q.g, q.b)); q *= max(l-1.5, 0.)/max(l, 1e-4); } c += q*f32((2-abs(x))*(2-abs(y))); } } return vec4f(c/16., 1.); }`;
+@fragment fn fs(v: FV) -> @location(0) vec4f { let e = 1./vec2f(textureDimensions(a)); var c = vec3f(0.); for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { var q = textureSampleLevel(a, s, v.uv+vec2f(f32(x),f32(y))*e*1.3, 0.).rgb; if (v.k == 1u) { q = min(q, vec3f(24.)); let l = max(q.r, max(q.g, q.b)); q *= max(l-1.5, 0.)/max(l, 1e-4); } c += q*f32((2-abs(x))*(2-abs(y))); } } return vec4f(c/16., 1.); }`;
 export const TONE = CAM + FULL + /* wgsl */`
 @group(0) @binding(1) var a: texture_2d<f32>; @group(0) @binding(2) var s: sampler; @group(0) @binding(3) var b1: texture_2d<f32>; @group(0) @binding(4) var b2: texture_2d<f32>; @group(0) @binding(5) var b3: texture_2d<f32>; @group(0) @binding(6) var zt: texture_2d<f32>;
 override DOF: i32 = 16;
