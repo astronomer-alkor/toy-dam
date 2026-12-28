@@ -111,7 +111,7 @@ fn put(pos: vec2f, vol: f32, m: vec2f) {
   var k = 0u; var n = id.x; loop { if (k >= p.njet) { return; } if (n < jets[k].count) { break; } n -= jets[k].count; k++; }
   let j = jets[k]; let s = (j.start+n)%p.poolA; let o = parts[s]; if (o.vol > 0.) { put(o.pos.xy, o.vol, vec2f(0.)); }
   var r = pcg(id.x+p.seed*7919u); let a = rnd(&r)*6.283; let q = sqrt(rnd(&r)); let v = j.vel+j.spread*length(j.vel)*(vec3f(rnd(&r),rnd(&r),rnd(&r))-.5);
-  var off = vec2f(cos(a), sin(a))*q; if (j.hy > .006) { off = vec2f(rnd(&r), rnd(&r))*2.-1.; }
+  var off = vec2f(cos(a), sin(a))*q; if (j.hy > .006) { off = (vec2f(rnd(&r), rnd(&r))+vec2f(rnd(&r), rnd(&r))-1.)*1.5; }
   parts[s] = Part(j.pos+vec3f(0., off.x*j.hy, off.y*j.hz)+v*rnd(&r)*p.fdt, f32(j.sink)/FX*f32((j.box.z-j.box.x+1)*(j.box.w-j.box.y+1))*p.dx*p.dx/f32(j.count), v*(.94+.1*rnd(&r)), rnd(&r)*.02);
 }
 fn born(pos: vec3f, vel: vec3f, vol: f32) -> bool {
@@ -139,10 +139,10 @@ fn born(pos: vec3f, vel: vec3f, vol: f32) -> bool {
     let W = S[ix(c-vec2i(1,0))]; let O = S[ix(c-vec2i(0,1))]; let E = S[ix(c+vec2i(1,0))]; let N = S[ix(c+vec2i(0,1))];
     let rise = -((s.y*(s.x+E.x)-W.y*(W.x+s.x))+(s.z*(s.x+N.x)-O.z*(O.x+s.x)))*.5/p.dx; let v = vec2f(s.y+W.y, s.z+O.z)*.5; let sp = length(v);
     let st = max(abs(E.x+Gs[ix(c+vec2i(1,0))].x-W.x-Gs[ix(c-vec2i(1,0))].x), abs(N.x+Gs[ix(c+vec2i(0,1))].x-O.x-Gs[ix(c-vec2i(0,1))].x))*.5/p.dx;
-    let k = max(0., rise-.20)*(.3+st)*min(sp, 1.3)*6.; let vol = p.vp*(.06+.5*rnd(&r)*rnd(&r));
+    let k = max(0., rise-.20)*(.3+st)*min(sp, 1.3)*2.2; let vol = p.vp*(.06+.5*rnd(&r)*rnd(&r));
     if (rnd(&r) < k*p.fdt*8. && s.x > 3.*vol/(p.dx*p.dx)) {
       let a = rnd(&r)*6.283; let e = v*(.55+.6*rnd(&r))+vec2f(cos(a), sin(a))*.18*rnd(&r);
-      if (born(vec3f(at, G.x+s.x+.002), vec3f(e, min(.25+rise*(.5+1.1*rnd(&r)), 1.35)), vol)) { s.x -= vol/(p.dx*p.dx); }
+      if (born(vec3f(at, G.x+s.x+.002), vec3f(e, min(.18+rise*(.35+.8*rnd(&r)), .55+.45*rnd(&r))), vol)) { s.x -= vol/(p.dx*p.dx); }
     }
   }
   S[i] = s;
@@ -220,7 +220,10 @@ fn sm(c: vec2i, d: f32) -> f32 { return .25*el(c, d)+.125*(el(c+vec2i(1,0), d)+e
   if (e.x < -5.) { R[i] = vec4f(Gs[i].x-.03, 0., 0., 0.); textureStore(N, id.xy, vec4f(0.)); return; }
   let q = 1.; let dx = (sm(c+vec2i(1,0), e.x)-sm(c-vec2i(1,0), e.x))*.5/p.dx; let dy = (sm(c+vec2i(0,1), e.x)-sm(c-vec2i(0,1), e.x))*.5/p.dx; let m = sm(c, e.x);
   let lap = (sm(c+vec2i(1,0), e.x)+sm(c-vec2i(1,0), e.x)+sm(c+vec2i(0,1), e.x)+sm(c-vec2i(0,1), e.x)-4.*m)/(p.dx*p.dx);
-  R[i] = vec4f(m, e.y, v); textureStore(N, id.xy, vec4f(dx, dy, e.y, lap));
+  // a bore is one cell wide: spread it over a few so that it reads as a wave front and not as a crack
+  let k = smoothstep(.22, .70, length(vec2f(dx, dy))); var sl = vec2f(dx, dy); var top = m;
+  if (k > 0.) { let a = sm(c+vec2i(3,0), e.x); let b = sm(c-vec2i(3,0), e.x); let g1 = sm(c+vec2i(0,3), e.x); let h = sm(c-vec2i(0,3), e.x); sl = mix(sl, vec2f(a-b, g1-h)/(6.*p.dx), k*.8); top = mix(m, .4*m+.15*(a+b+g1+h), k*.6*smoothstep(.004, .012, e.y)); }
+  R[i] = vec4f(top, e.y, v); textureStore(N, id.xy, vec4f(sl, e.y, lap));
 }
 @compute @workgroup_size(8,8) fn pack(@builtin(global_invocation_id) id: vec3u) {     // half resolution copy for the rigid bodies
   let m = p.n/2u; if (any(id.xy >= m)) { return; } let c = vec2i(id.xy)*2; let i = ix(c); let s = S[i]; let G = Gs[i]; let W = S[ix(c-vec2i(1,0))]; let O = S[ix(c-vec2i(0,1))];
@@ -288,7 +291,7 @@ export class Water {
   /** jets: [{x,y,z,hy,hz,vx,vy,vz,n,spread}] n = particles this frame */
   encode(enc, dt, jets, nbody, time) {
     const { P, g, U, nx, ny } = this, f = this.uf, u = this.ui, steps = dt > 0 ? Math.max(1, Math.ceil(dt / this.dtMax)) : 0, wx = Math.ceil(nx / 8), wy = Math.ceil(ny / 8); let count = 0;
-    let want = 0; for (const j of jets) want += j.n; const thick = Math.max(1, want / (this.o.poolA * Math.max(dt, .001) / .22)); if (thick > 1) for (const j of jets) j.n /= thick;      // a lot of water: fewer, bigger drops
+    let want = 0; for (const j of jets) want += j.n; const thick = Math.max(1, want / (this.o.poolA * Math.max(dt, .001) / .17)); if (thick > 1) for (const j of jets) j.n /= thick;      // a lot of water: fewer, bigger drops
     jets.slice(0, JET_MAX).forEach((j, k) => {
       const o = k * 16, lo = Math.floor((j.y - j.hy - .004 - ORG[1]) / this.dx), hi = Math.floor((j.y + j.hy + .004 - ORG[1]) / this.dx), xa = Math.floor((-.075 - ORG[0]) / this.dx), xb = Math.floor((-.022 - ORG[0]) / this.dx), cx = xb - xa + 1;
       this.jf.set([j.x, j.y, j.z, j.hy, j.vx, j.vy, j.vz, j.hz], o); this.ju[o + 8] = (this.ringA + count) % this.o.poolA; const cnt = Math.max(1, Math.round(j.n)); this.ju[o + 9] = cnt; this.ji[o + 10] = Math.round(j.n * thick * this.vp / (this.dx * this.dx) * 1e7 / (cx * (hi - lo + 1))); this.jf[o + 11] = j.spread; this.ji.set([xa, lo, xb, hi], o + 12); count += cnt;

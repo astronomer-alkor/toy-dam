@@ -116,13 +116,15 @@ export class Physics {
       for (let r = 1; r < ROWS; r++) { let run = []; const end = () => { for (const b of run) b.span = run.length; run = []; }; for (const b of W) if (b.o.row === r) { if (b.span) run.push(b); else end(); } end(); }
       this.openings();
     }
-    for (const b of W) { if (!b.static) continue; const n = b.n, miss = L => L.length && !L.some(j => W[j].static), ex = (miss(n.d) ? .95 : 0) + (miss(n.l) ? .55 : 0) + (miss(n.r) ? .55 : 0) + (miss(n.u) ? .40 : 0); if (!ex) continue;
-      const e = this.level(b.o.y), hd = Math.max(0, e - b.o.z + .006), v2 = 2 * G * Math.min(hd, .25), edge = 1 + 2.5 * Math.max(0, (Math.abs(b.o.y) - .36) / .1); b.dmg += dt * (ex * v2 * 1.15 + (b.span > 1 ? (b.span - 1) ** 2 * .55 : 0)) / (b.str * edge); if (b.dmg > 1) this.release(b, .15 + .5 * Math.sqrt(v2) * .35); }
+    for (const b of W) { if (!b.static) continue; const n = b.n, miss = L => L.length && !L.some(j => W[j].static), ex = (miss(n.d) ? .95 : 0) + (miss(n.l) ? .55 : 0) + (miss(n.r) ? .55 : 0) + (miss(n.u) ? .40 : 0); if (!ex && !b.sag) continue;
+      const e = this.level(b.o.y), hd = Math.max(0, e - b.o.z + .006), v2 = 2 * G * Math.min(hd, .25), edge = 1 + 2.5 * Math.max(0, (Math.abs(b.o.y) - .36) / .1); b.dmg += dt * (ex * v2 * 1.15 + (b.span > 1 ? (b.span - 1) ** 2 * .55 : 0) + (b.sag || 0)) / (b.str * edge); if (b.dmg > 1) this.release(b, .15 + .5 * Math.sqrt(v2) * .35); }
   }
   /** wide openings reaching the ground pass water as one sheet, the rest as jets */
   openings() {
     const W = this.wall, st = (r, c) => { const k = this.grid[r][c]; return k >= 0 && W[k].static; }, first = c => { let r = 0; while (r < ROWS && !st(r, c)) r++; return r; };
     this.gate = new Uint8Array(NC); let a = 0; for (let c = 0; c <= NC; c++) if (c === NC || !first(c)) { if (c - a >= 4) this.gate.fill(1, a, c); a = c + 1; }
+    for (const b of W) b.sag = 0;                                 // a wide gap with little masonry left above it gives way in the middle
+    for (let c = 0; c < NC; c++) if (this.gate[c]) { let a = c; while (c < NC && this.gate[c]) c++; const n = c - a; for (let i = a + (n >> 2); i < c - (n >> 2); i++) { let t = 0; const f = first(i); for (let r = f; r < ROWS; r++) t += st(r, i); if (t) { const b = W[this.grid[f][i]]; b.sag = Math.max(b.sag, Math.max(0, (n - 8) / (t + 1) - 1) * .9); } } }
     for (const b of W) b.gate0 = b.gate, b.gate = false;
     for (let c = 0; c < NC; c++) if (this.gate[c]) for (let r = first(c); r < ROWS; r++) if (st(r, c)) W[this.grid[r][c]].gate = true;
     for (const b of W) if (b.gate !== b.gate0) b.done = false;
@@ -132,7 +134,7 @@ export class Physics {
       const e = this.level(y); if (e < z - hz) return; const f = clamp((e - z + hz) / (2 * hz), 0, 1), dn = this.level(y, .035), H = e - Math.max(z, dn); if (H <= .001) return; const v = Math.sqrt(2 * G * H), Q = .62 * A * f * v; let a = (this.acc.get(key) || 0) + Q * dt / vp; const n = Math.min(4000, Math.floor(a)); a -= n; this.acc.set(key, a); if (n > 0) J.push({ x: .016, y, z: z - hz + hz * f, hy, hz: hz * f, vx: v * .97, vy: 0, vz: 0, n, spread }); };
     this.leaks.forEach((l, k) => { const c = clamp(Math.floor((l.y + WALL_Y) / HC), 0, NC - 1), a = this.grid[l.row][c], b = this.grid[l.row - 1][c]; if (a >= 0 && b >= 0 && W[a].static && W[b].static) emit('l' + k, l.y, l.z, Math.PI * l.s * l.s, l.s, l.s, .03); });
     if (!this.broken) return J;
-    for (let c = 0; c < NC; c++) { if (this.gate[c]) continue; let top = -1; for (let r = ROWS - 1; r >= 0; r--) { const k = this.grid[r][c]; if (k >= 0 && W[k].static) { top = r; break; } } for (let r = 0; r < top; r++) { const k = this.grid[r][c]; if (k >= 0 && !W[k].static) emit(r * 100 + c, -WALL_Y + (c + .5) * HC, -.001 + (r + .5) * RP, HC * RP, HC / 2 * .92, RP / 2 * .9, .07); } }
+    for (let c = 0; c < NC; c++) { let top = -1, low = 0; if (this.gate[c]) while (low < ROWS && !(this.grid[low][c] >= 0 && W[this.grid[low][c]].static)) low++; for (let r = ROWS - 1; r >= 0; r--) { const k = this.grid[r][c]; if (k >= 0 && W[k].static) { top = r; break; } } for (let r = low; r < top; r++) { const k = this.grid[r][c]; if (k >= 0 && !W[k].static) emit(r * 100 + c, -WALL_Y + (c + .5) * HC, -.001 + (r + .5) * RP, HC * RP, HC / 2 * .92, RP / 2 * .9, .07); } }
     return J;
   }
   step(dt) {

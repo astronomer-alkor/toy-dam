@@ -8,9 +8,9 @@ import * as SH from './shaders.js';
 const HDR = 'rgba16float', T = GPUTextureUsage, VB = [{ arrayStride: STRIDE, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'snorm8x4' }, { shaderLocation: 2, offset: 16, format: 'unorm8x4' }, { shaderLocation: 3, offset: 20, format: 'snorm16x4' }] }], VP = [{ arrayStride: STRIDE, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }], VN = [{ arrayStride: STRIDE, attributes: VB[0].attributes.slice(0, 2) }];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], norm = a => { const l = Math.hypot(...a); return a.map(v => v / l); };
 export const TIERS = {
-  high: { nx: 800, ny: 360, vp: 4e-8, poolA: 65536, poolB: 65536, lod: 0, tufts: 15000, stones: 2600, sh: 2048, shFar: 2048, ao: true, ssr: 18, dof: 16, px: 2.3e6 },
-  med: { nx: 600, ny: 270, vp: 7e-8, poolA: 32768, poolB: 49152, lod: 0, tufts: 9000, stones: 1600, sh: 2048, shFar: 1024, ao: true, ssr: 12, dof: 10, px: 1.5e6 },
-  low: { nx: 400, ny: 180, vp: 1.4e-7, poolA: 16384, poolB: 24576, lod: 1, tufts: 4200, stones: 700, sh: 1024, shFar: 1024, ao: false, ssr: 0, dof: 0, px: .8e6 } };
+  high: { nx: 800, ny: 360, vp: 4e-8, poolA: 131072, poolB: 65536, lod: 0, tufts: 15000, stones: 2600, sh: 2048, shFar: 2048, ao: true, ssr: 18, dof: 16, px: 2.3e6 },
+  med: { nx: 600, ny: 270, vp: 7e-8, poolA: 65536, poolB: 49152, lod: 0, tufts: 9000, stones: 1600, sh: 2048, shFar: 1024, ao: true, ssr: 12, dof: 10, px: 1.5e6 },
+  low: { nx: 400, ny: 180, vp: 1.4e-7, poolA: 32768, poolB: 24576, lod: 1, tufts: 4200, stones: 700, sh: 1024, shFar: 1024, ao: false, ssr: 0, dof: 0, px: .8e6 } };
 
 export class Renderer {
   constructor(gpu, ctx, format, tier, bed, items, bricksDef) {

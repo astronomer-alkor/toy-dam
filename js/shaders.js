@@ -22,7 +22,7 @@ fn sky(d: vec3f) -> vec3f {
   let w = textureSampleLevel(nz3, rep, vec3f(q*.10, .31), 0.).r*.62+textureSampleLevel(nz3, rep, vec3f(q*.27, .77), 0.).r*.38; c = mix(c, vec3f(1.55, 1.50, 1.42), ss(.50, .66, w)*ss(.0, .25, z)*.85);
   let s = max(dot(d, C.sun), 0.); c += vec3f(1., .86, .62)*(pow(s, 6.)*.35+pow(s, 60.)*.9); return mix(c, vec3f(.22, .20, .15), ss(.02, -.08, d.z));
 }
-fn envd(n: vec3f) -> vec3f { if (C.flags > .5) { return mix(vec3f(.16, .15, .11), vec3f(.55, .66, .85), n.z*.5+.5); } return textureSampleLevel(env, lin, n, 4.6).rgb*mix(.75, 1., n.z*.5+.5); }
+fn envd(n: vec3f) -> vec3f { if (C.flags > .5) { return mix(vec3f(.16, .15, .11), vec3f(.55, .66, .85), n.z*.5+.5); } return textureSampleLevel(env, lin, n, 4.6).rgb*mix(.75, 1., n.z*.5+.5)+vec3f(.26,.19,.12)*SUN*.075*(1.-n.z); }
 fn envs(r: vec3f, rough: f32) -> vec3f { if (C.flags > .5) { return vec3f(.4); } return textureSampleLevel(env, lin, r, rough*5.5).rgb; }
 fn shadow(p: vec3f, n: vec3f) -> f32 {
   var q = C.sun0*vec4f(p+n*.0025, 1.); var uv = q.xy*vec2f(.5, -.5)+.5;
@@ -172,9 +172,13 @@ struct O { @location(0) a: vec4f, @location(1) b: vec4f };
   for (var k = 0; k < 2; k++) { let ph = fract(C.time/T+.5*f32(k)); let w = 1.-abs(ph*2.-1.); let cell = floor(C.time/T+.5*f32(k)); let x = v.w.xy-v.v*(ph-.5)*T+vec2f(cell*.37+f32(k)*.5, cell*.71); let al = dot(x, dir); let y = x-dir*al*min(sp*.45, .55);
     s += w*(textureSample(rip, rep, y*2.7).xy*1.0+textureSample(rip, rep, y*7.3+.3).xy*.75-.875); }
   for (var k = 0; k < 2; k++) { let ph = fract(C.time/.13+.5*f32(k)); let w = 1.-abs(ph*2.-1.); let x = v.w.xy-v.v*(ph-.5)*.13; fo += w*(textureSample(nz3, rep, vec3f(x*3.1, .4)).r*.42+textureSample(nz3, rep, vec3f(x*13., .1)).r*.33+textureSample(nz3, rep, vec3f(x*37., .7)).r*.25); }
+  let steep = length(q.xy);
   let calm = textureSample(rip, rep, v.w.xy*1.3+C.time*vec2f(.031,.017)).xy+textureSample(rip, rep, v.w.xy*2.1-C.time*vec2f(.023,-.029)).xy-1.;
   let amp = min(.03+.24*ss(.1, 1.3, sp)+.38*f.z, .62)*ss(.0008, .006, q.z); let sl = q.xy+s*amp+calm*.05*ss(.01, .05, q.z);
-  let foam = ss(-.05, .17, fo-.655+f.y*.42)*ss(.03, .30, f.y)*.8;
+  var foam = ss(-.05, .17, fo-.655+f.y*.42)*ss(.03, .30, f.y)*.8;
+  foam = max(foam, ss(.30, 1.0, steep)*ss(.12, .45, sp)*ss(.003, .009, q.z)*ss(.44, .64, fo)*.62*ss(.03, .07, v.w.x));                                    // broken water along a wave front
+  foam = max(foam, ss(.0004, .0014, q.z)*ss(.0075, .0025, q.z)*ss(.22, .60, sp)*ss(.40, .64, fo)*.60);                               // and along the running edge
+  let fz = v.w.xy-v.v*(fract(C.time/.13)-.5)*.13; foam *= .50+.75*ss(.36, .62, textureSample(nz3, rep, vec3f(v.w.xy*71., C.time*1.5)).r*.5+textureSample(nz3, rep, vec3f(fz*29., .2)).r*.5);          // bubbles
   return O(vec4f(z, sl, q.z), vec4f(f.x, foam, f.z, ss(.0002, .0013, q.z)));
 }`;
 export const DROPS = CAM + RAY + /* wgsl */`
@@ -183,10 +187,14 @@ struct Part { pos: vec3f, vol: f32, vel: vec3f, age: f32 };
 @group(0) @binding(2) var zt: texture_2d<f32>;
 @group(0) @binding(3) var wt: texture_2d<f32>;
 struct V { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) z: f32, @location(2) r: f32, @location(3) @interpolate(flat) a: f32 };
+fn hh(p: vec2f) -> f32 { let q = fract(p*vec2f(.1031, .1030)); let d = dot(q, q.yx+33.33); return fract((q.x+d)*(q.y+d)*17.3); }
+fn vn(p: vec2f) -> f32 { let i = floor(p); let f = fract(p); let u = f*f*(3.-2.*f); return mix(mix(hh(i), hh(i+vec2f(1.,0.)), u.x), mix(hh(i+vec2f(0.,1.)), hh(i+vec2f(1.,1.)), u.x), u.y); }
 @vertex fn vs(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> V {
   let a = parts[i]; if (a.vol <= 0.) { return V(vec4f(0.,0.,-1.,1.), vec2f(0.), 0., 0., 0.); } let q = vec2f(f32(k&1u), f32(k>>1u))*2.-1.;
   let r = pow(a.vol*.2387, .3333)*C.misc.x*mix(1.35, .62, smoothstep(.05, .32, a.age)); let d = a.pos-C.eye; let z = dot(d, C.fwd); var v = vec2f(dot(a.vel, C.right), dot(a.vel, C.up)); let s = length(v); v = select(vec2f(1.,0.), v/s, s > .02); let st = 1.+min(s*.0028/r, 1.3);
-  let o = v*q.x*r*st+vec2f(-v.y, v.x)*q.y*r/sqrt(sqrt(st)); let w = a.pos+C.right*o.x+C.up*o.y; return V(C.vp*vec4f(w, 1.), q, z, r, smoothstep(.05, .45, a.age));
+  // water that left the hole together stays together: streaks of air along the stream
+  let y = a.pos.y*210.; let tb = (C.time-a.age)*22.; let s1 = vn(vec2f(y, tb)); let s2 = vn(vec2f(y*2.7+9., tb*2.3)); let air = clamp(smoothstep(.42, .80, s1*.62+s2*.38)*.95+smoothstep(.05, .40, a.age)*.45, 0., 1.);
+  let o = v*q.x*r*st+vec2f(-v.y, v.x)*q.y*r/sqrt(sqrt(st)); let w = a.pos+C.right*o.x+C.up*o.y; return V(C.vp*vec4f(w, 1.), q, z, r, air);
 }
 @fragment fn depth(v: V) -> @location(0) f32 { let d = 1.-dot(v.q, v.q); if (d < 0.) { discard; } let z = v.z-sqrt(d)*v.r*.8; let c = vec2i(v.pos.xy); if (z > textureLoad(zt, c, 0).r) { discard; } return z; }
 @fragment fn thick(v: V) -> @location(0) vec2f { let d = 1.-dot(v.q, v.q); if (d < 0.) { discard; } let c = vec2i(v.pos.xy); if (v.z > textureLoad(zt, c, 0).r) { discard; } return sqrt(d)*v.r*2.*vec2f(1., v.a); }`;
@@ -230,9 +238,9 @@ fn glint(n: vec3f, V: vec3f, a: f32) -> f32 { let H = normalize(C.sun+V); let nh
     let vis = select(1., ss(.004, -.004, dz-A.x), A.x > 0.); if (vis > 0.) {
       let P = C.eye+r*dz; let f = .035; var dx = 0.; var dy = 0.; if (z1 > 0. && abs(z1-dz) < f) { dx = z1-dz; if (z2 > 0. && abs(z2-dz) < abs(dx)) { dx = dz-z2; } } else if (z2 > 0. && abs(z2-dz) < f) { dx = dz-z2; } if (z3 > 0. && abs(z3-dz) < f) { dy = z3-dz; if (z4 > 0. && abs(z4-dz) < abs(dy)) { dy = dz-z4; } } else if (z4 > 0. && abs(z4-dz) < f) { dy = dz-z4; }
       let ax = ray(v.uv+vec2f(e.x, 0.))*(dz+dx)-r*dz; let ay = ray(v.uv+vec2f(0., e.y))*(dz+dy)-r*dz; var n = normalize(cross(ay, ax)); if (dot(n, V) < 0.) { n = -n; } if (dot(n, V) < .08) { n = normalize(n+V*.15); }
-      let tq = textureLoad(pt, c, 0).rg; let th = tq.x*.45; let air = tq.y/max(tq.x, 1e-6); let L = clamp(th, 0., .05); let a = 1.-exp(-L*230.); let uv = v.uv+vec2f(dot(n, C.right), -dot(n, C.up))*.010/dz*vec2f(.5/C.tx, .5/C.ty)*min(1., L*120.); var b = bg; if (A.x <= 0.) { b = textureSampleLevel(co, lin, uv, 0.).rgb; }
-      let sh = shadow(P, vec3f(0.,0.,1.)); let mudp = ss(.03, .5, P.x)*.6; let al = mix(vec3f(.60,.64,.62), vec3f(.46,.37,.27), mudp); let wr = .5+.5*dot(n, C.sun); let I = SUN*sh*(wr*wr*.75+.25*pow(max(dot(-V, C.sun), 0.), 2.))/PI+envd(n)*.8; let T = exp(-vec3f(10., 7.5, 9.)*L*(1.+2.*mudp)); let ae = (1.-exp(-L*70.))*mix(.16, .72, air);
-      var w = mix(b*T, al*I, ae); let F = .02+.98*pow(1.-max(dot(n, V), 0.), 5.); w = mix(w, envs(reflect(-V, n), .12), F*.8); w += SUN*sh*glint(n, V, .10)*1.8; bg = mix(bg, w, a*vis);
+      let tq = textureLoad(pt, c, 0).rg; let th = tq.x*.45; let air = tq.y/max(tq.x, 1e-6); let L = clamp(th, 0., .05); let a = 1.-exp(-L*230.); let uv = v.uv+vec2f(dot(n, C.right), -dot(n, C.up))*.030/dz*vec2f(.5/C.tx, .5/C.ty)*min(1., L*120.); var b = bg; if (A.x <= 0.) { b = textureSampleLevel(co, lin, uv, 0.).rgb; }
+      let sh = shadow(P, vec3f(0.,0.,1.)); let mudp = ss(.03, .5, P.x)*.6; let al = mix(vec3f(.60,.64,.62), vec3f(.46,.37,.27), mudp); let wr = .5+.5*dot(n, C.sun); let I = SUN*sh*(wr*wr*.75+.25*pow(max(dot(-V, C.sun), 0.), 2.))/PI+envd(n)*.8; let T = exp(-vec3f(62., 44., 54.)*L*(1.+mudp)); let ae = (1.-exp(-L*110.))*mix(.10, .92, air);
+      let deep = mix(vec3f(.045,.075,.060), vec3f(.19,.135,.08), mudp); var w = mix(b*T+deep*I*(1.-T), al*I, ae); let F = .02+.98*pow(1.-max(dot(n, V), 0.), 5.); w = mix(w, envs(reflect(-V, n), .12), F*.8); w += SUN*sh*glint(n, V, .10)*1.8; bg = mix(bg, w, a*vis);
     }
   }
   return vec4f(max(bg, vec3f(0.)), 1.);
