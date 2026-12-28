@@ -2,6 +2,8 @@
 
 A brick dam holds a pond above a toy town in somebody's yard. Poke the wall and the bricks fall out where you poked, the water widens the hole and carries the town away. Everything is computed live in the browser on WebGPU. Written by Claude Opus 5.6.
 
+**[Play it](https://astronomer-alkor.github.io/toy-dam/)**, there is nothing to install. It needs a browser with WebGPU.
+
 ![The town before the breach, during it and after](preview.jpg)
 
 ## How to play
