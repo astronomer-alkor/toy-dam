@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="description" content="A model town under a brick dam. Poke the wall and watch the water find its way.">
+<meta name="theme-color" content="#39452c">
+<title>Toy Dam</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23a5482c' d='M2 5h13v6H2zm15 0h13v6H17zM2 21h13v6H2zm15 0h13v6H17zM2 13h6v6H2zm22 0h6v6h-6z'/%3E%3Cpath fill='%2367a9c9' d='M10 13h12v6H10z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+<div id="fade" class="on"></div>
+<div id="hint" hidden><i></i><span data-t="hint"></span></div>
+<div id="bar" hidden>
+  <button id="again" data-a="again"><svg viewBox="0 0 24 24"><path d="M5.6 8.2A7.6 7.6 0 1 1 4.4 13M5.2 3.6v5h5"/></svg></button>
+  <button id="slow" data-a="slow" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.4"/><path d="M12 13l3.2-3.6M12 5.600V3M9.500 3h5"/></svg></button>
+  <label data-a="level"><svg viewBox="0 0 24 24"><path d="M12 3.500c3.600 4.300 5.700 7.200 5.700 10a5.700 5.700 0 0 1-11.400 0c0-2.800 2.100-5.700 5.700-10z"/></svg><input id="level" type="range" min="0" max="100" value="82" data-a="level"></label>
+</div>
+<button id="lang" data-t="lang" hidden></button>
+<div id="msg" hidden><h1></h1><p></p><button data-t="reload" hidden></button></div>
+<pre id="stats" hidden></pre>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
